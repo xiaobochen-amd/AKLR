@@ -5,6 +5,32 @@ from aklr.core.operator.baseline import Baseline
 from aklr.core.operator.definition import Axis, Definition, Scalar, Tensor
 from aklr.core.operator.initializer import Initializer
 from aklr.core.operator.operator import Operator
-from aklr.core.operator.reference import Reference
+from aklr.core.operator.reference import (
+    Correctness,
+    Criterion,
+    EqualCriterion,
+    Reference,
+    SNRCriterion,
+    ToleranceCriterion,
+)
 
-__all__ = ["Axis", "Baseline", "Definition", "Initializer", "Operator", "Reference", "Scalar", "Tensor"]
+__all__ = [
+    # operator
+    "Operator",
+    # definition
+    "Definition",
+    "Axis",
+    "Tensor",
+    "Scalar",
+    # reference
+    "Reference",
+    "Correctness",
+    "Criterion",
+    "SNRCriterion",
+    "ToleranceCriterion",
+    "EqualCriterion",
+    # baseline
+    "Baseline",
+    # initializer
+    "Initializer",
+]

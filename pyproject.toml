@@ -35,11 +35,6 @@ line-length = 110
 [tool.ruff.lint]
 select = ["B", "F", "I", "W"]
 ignore = [
-    # F403/F405: package __init__ files use intentional star-imports for API aggregation.
-    "F403",
-    "F405",
-    # B905: zip(..., strict=) requires py3.10+ everywhere; revisit as a separate sweep.
-    "B905",
     # B007: unused loop control variable is common and low-risk here.
     "B007",
     # B028: explicit stacklevel on every warnings.warn is noisy; skip it.
