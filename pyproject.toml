@@ -23,20 +23,8 @@ dependencies = [
     "pydantic>=2.12",
 ]
 
-[project.entry-points."sglang.srt.plugins"]
-aklr = "aklr.plugins.sglang:register"
-
-[project.entry-points."vllm.general_plugins"]
-aklr = "aklr.plugins.vllm:register"
-
-[project.entry-points."aiter.plugins"]
-aklr = "aklr.plugins.aiter.provider:provider"
-
 [tool.setuptools.packages.find]
 include = ["aklr", "aklr.*"]
-
-[tool.setuptools.package-data]
-"aklr.plugins" = ["aiter/*/impls/*/*/*.json", "*/*/*/impls/*/*/*.json", "*/*/*/*.hip"]
 
 # The version is AKLR's commit: 0.1.devN+g<sha> before the first tag.
 [tool.setuptools_scm]
@@ -61,10 +49,10 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 "__init__.py" = ["F401"]
 
-[tool.pytest.ini_options]
-# The AgentX tests import the agentx package from benchmarks/perf, the kernels report tests
-# kernels_report from benchmarks/kernels.
-pythonpath = ["benchmarks/perf", "benchmarks/kernels"]
+[tool.mypy]
+files = ["aklr"]
+# aiter, sglang and vLLM are not installed where lint runs
+ignore_missing_imports = true
 
 [tool.coverage.run]
 branch = true
@@ -78,10 +66,6 @@ omit = [
 
 [tool.coverage.report]
 show_missing = true
-# Python line coverage does not measure JIT kernel bodies.
-omit = [
-    "aklr/plugins/aiter/*/impls/*",
-]
 
 [tool.coverage.paths]
 aklr = ["aklr/", "*/aklr/"]
