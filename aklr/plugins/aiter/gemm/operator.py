@@ -6,6 +6,7 @@ from typing import Any
 import torch
 
 from aklr.core.operator import Axis, Definition, Operator, Scalar, Tensor
+from aklr.plugins.aiter.gemm.reference import GemmA8W8BlockscaleBpreshuffleReference
 
 FP8 = (torch.float8_e4m3fn, torch.float8_e4m3fnuz)
 SCALE = (torch.float32, torch.float8_e8m0fnu)
@@ -36,14 +37,15 @@ class GemmA8W8BlockscaleBpreshuffle(Operator):
                 shape=(m, k_blocks),
                 dtypes=SCALE,
                 description=(
-                    "scale per 1 x 128 block of XQ, the dtype of w_scale; stored column-major: aiter reads"
-                    " it column by column"
+                    "scale per 1 x 128 block of XQ, the dtype of w_scale. Its bytes are column-major,"
+                    " whatever its strides: sglang passes fp32 ones as a column-major view, vLLM as a"
+                    " contiguous tensor; e8m0 ones are always contiguous"
                 ),
             ),
             "w_scale": Tensor(
                 shape=(n_blocks, k_blocks),
                 dtypes=SCALE,
-                description="scale per 128 x 128 block of WQ, the dtype of x_scale",
+                description="scale per 128 x 128 block of WQ, the dtype of x_scale; e8m0 ones need n % 128 == 0",
             ),
             "dtype": Scalar(
                 type=torch.dtype,
@@ -62,10 +64,11 @@ class GemmA8W8BlockscaleBpreshuffle(Operator):
         outputs={"out": Tensor(shape=(m, n), dtypes=OUT, description="(XQ * x_scale) @ (WQ * w_scale).T")},
     )
 
-    @classmethod
-    def infer_outputs(
-        cls, XQ: torch.Tensor, WQ: torch.Tensor, dtype: torch.dtype, **_: Any
-    ) -> dict[str, torch.Tensor]:
-        return {"out": XQ.new_empty(XQ.shape[0], WQ.shape[0], dtype=dtype)}
+    reference = GemmA8W8BlockscaleBpreshuffleReference
 
-    # TODO: reference, baseline, initializer
+    @classmethod
+    def infer_outputs(cls, inputs: dict[str, Any]) -> dict[str, torch.Tensor]:
+        XQ, WQ = inputs["XQ"], inputs["WQ"]
+        return {"out": torch.empty(XQ.shape[0], WQ.shape[0], dtype=inputs["dtype"], device="meta")}
+
+    # TODO: baseline, initializer
