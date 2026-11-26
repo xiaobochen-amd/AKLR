@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
+
+from typing import Any
+
+import torch
+
+from aklr.core.operator import Baseline
+
+
+class GemmA8W8BlockscaleBpreshuffleBaseline(Baseline):
+    """aiter's gemm_a8w8_blockscale_bpreshuffle, as sglang and vLLM call it."""
+
+    def run(
+        self,
+        XQ: torch.Tensor,
+        WQ: torch.Tensor,
+        x_scale: torch.Tensor,
+        w_scale: torch.Tensor,
+        dtype: torch.dtype = torch.bfloat16,
+        out: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        from aiter import gemm_a8w8_blockscale_bpreshuffle  # on use: AKLR also loads without aiter
+
+        return gemm_a8w8_blockscale_bpreshuffle(XQ, WQ, x_scale, w_scale, dtype, out)
+
+    def metrics(self, inputs: dict[str, Any], ms: float) -> dict[str, float]:
+        m, k = inputs["XQ"].shape
+        n = inputs["WQ"].shape[0]
+        read = sum(inputs[name].nbytes for name in ("XQ", "WQ", "x_scale", "w_scale"))
+        written = m * n * inputs["dtype"].itemsize
+        return {"TFLOPS": 2 * m * n * k / ms / 1e9, "GB/s": (read + written) / ms / 1e6}

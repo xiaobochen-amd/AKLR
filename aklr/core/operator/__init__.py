@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
-from aklr.core.operator.baseline import Baseline
+from aklr.core.operator.baseline import Baseline, Performance
 from aklr.core.operator.criteria import Criterion, EqualCriterion, SNRCriterion, ToleranceCriterion
 from aklr.core.operator.definition import Axis, Definition, Scalar, Tensor
 from aklr.core.operator.initializer import Initializer
@@ -26,6 +26,7 @@ __all__ = [
     "EqualCriterion",
     # baseline
     "Baseline",
+    "Performance",
     # initializer
     "Initializer",
 ]
