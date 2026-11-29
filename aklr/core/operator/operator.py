@@ -9,6 +9,7 @@ from aklr.core.operator.baseline import Baseline
 from aklr.core.operator.definition import Definition, Tensor
 from aklr.core.operator.initializer import Initializer
 from aklr.core.operator.reference import Reference
+from aklr.core.operator.workload import Workload
 
 
 class Operator:
@@ -20,6 +21,7 @@ class Operator:
     reference: type[Reference]
     baseline: type[Baseline]
     initializer: type[Initializer]
+    workload: type[Workload] = Workload
 
     @classmethod
     def infer_outputs(cls, inputs: dict[str, Any]) -> dict[str, torch.Tensor]:
