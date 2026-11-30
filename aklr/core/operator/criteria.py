@@ -2,8 +2,8 @@
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
 """How a kernel's tensor is judged against the right one: the kinds of criterion, then common ones. Their
-numbers are Primus-Turbo's (tests/pytorch); an operator that needs others writes them with the reason
-beside."""
+numbers are Primus-Turbo's (tests/pytorch); an operator that needs others writes them with the reason beside.
+"""
 
 import math
 from abc import ABC, abstractmethod
@@ -17,7 +17,8 @@ class Criterion(ABC):
 
     def compare(self, actual: torch.Tensor, expected: torch.Tensor) -> tuple[float | None, str | None]:
         """The measured value, and why actual is wrong; None when it is right. A tensor of another shape,
-        dtype or device is wrong and not measured."""
+        dtype or device is wrong and not measured.
+        """
         got = (tuple(actual.shape), actual.dtype, actual.device)
         want = (tuple(expected.shape), expected.dtype, expected.device)
         if got != want:

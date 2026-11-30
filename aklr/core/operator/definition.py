@@ -39,7 +39,8 @@ class Scalar:
 class Definition:
     """The interface of an operator, written as the engine's function is: inputs are its parameters
     in order, outputs what it returns in order. A name in both is an input the function writes into
-    and returns, e.g. out; when it is not passed, the framework allocates it."""
+    and returns, e.g. out; when it is not passed, the framework allocates it.
+    """
 
     description: str
     inputs: dict[str, Tensor | Scalar]

@@ -11,12 +11,14 @@ from aklr.core.operator.workload import FixedValue, ScalarValue, TensorValue, Wo
 
 class Initializer:
     """Turns a workload into the inputs given to the kernel, the reference and the baseline: one group or
-    more, each holding every input by name. An operator overrides generate; make checks what it makes."""
+    more, each holding every input by name. An operator overrides generate; make checks what it makes.
+    """
 
     @final
     def make(self, workload: Workload, seed: int) -> list[dict[str, Any]]:
         """generate's groups, checked: at least one, each holding exactly the definition's inputs and
-        reading back as a workload this one contains."""
+        reading back as a workload this one contains.
+        """
         groups = self.generate(workload, seed)
         if not groups:
             raise ValueError(f"{type(self).__name__} made no inputs for {workload.operator}")
@@ -34,7 +36,8 @@ class Initializer:
     def generate(self, workload: Workload, seed: int) -> list[dict[str, Any]]:
         """At least one group of inputs, the same for the same seed; what cannot be made raises. By default,
         one group for a workload fixed in full without a trace: each scalar its value, each tensor passed
-        random on the default device, floating point only. An operator with more to it overrides this."""
+        random on the default device, floating point only. An operator with more to it overrides this.
+        """
         if workload.trace is not None or not workload.is_fixed():
             raise NotImplementedError(
                 f"{type(self).__name__} makes only a workload fixed in full without a trace;"

@@ -33,7 +33,7 @@ include = ["aklr", "aklr.*"]
 line-length = 110
 
 [tool.ruff.lint]
-select = ["B", "F", "I", "W"]
+select = ["B", "D209", "F", "I", "W"]
 ignore = [
     # B007: unused loop control variable is common and low-risk here.
     "B007",

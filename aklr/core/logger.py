@@ -11,7 +11,8 @@ import torch.distributed as dist
 class Logger:
     """AKLR's log: the "aklr" logger, at the level AKLR_LOG_LEVEL names (WARNING by default), written to
     stderr whatever logging the engine sets up. Every call can ask for once (at most once a process)
-    and rank (only on that distributed rank)."""
+    and rank (only on that distributed rank).
+    """
 
     def __init__(self) -> None:
         level = os.environ.get("AKLR_LOG_LEVEL", "WARNING").upper()

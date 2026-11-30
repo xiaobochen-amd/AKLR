@@ -17,7 +17,8 @@ LANGUAGES = ("triton", "flydsl", "hip")  # each also the library its kernels mus
 class Kernel:
     """A task and its answer: which operator, which workloads it takes, which GPU architecture it runs on,
     and the code an agent wrote for it. One JSON file each, impl/<id>.json; its results are kept apart, in
-    results/<id>.results.json."""
+    results/<id>.results.json.
+    """
 
     id: str  # 8 hex digits, the file's name; not in JSON
     operator: str  # name@version
@@ -31,8 +32,7 @@ class Kernel:
 
     @classmethod
     def from_json(cls, id: str, operator: type[Operator], data: dict[str, Any]) -> "Kernel":
-        """A kernel from JSON, every field checked. Whoever reads the file adds its path to what is
-        raised."""
+        """A kernel from JSON, every field checked. Whoever reads the file adds its path to what is raised."""
         if not re.fullmatch(r"[0-9a-f]{8}", id):
             raise ValueError(f"id {id!r} is not 8 hex digits")
         if data["operator"] != operator.name:

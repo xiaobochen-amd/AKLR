@@ -30,11 +30,13 @@ class Reference(ABC):
     @abstractmethod
     def run(self, *args: Any, **kwargs: Any) -> Any:
         """The right answer, called as the operator's function is, on its own copy of the inputs: it
-        returns what the function returns and writes the inputs the function writes."""
+        returns what the function returns and writes the inputs the function writes.
+        """
 
     def check(self, actual: dict[str, Any], expected: dict[str, Any]) -> Correctness:
         """Each tensor in criteria, the kernel's against the reference's. actual and expected hold every
-        input and output by name, after the kernel and the reference ran. Two Nones are right."""
+        input and output by name, after the kernel and the reference ran. Two Nones are right.
+        """
         metrics: dict[str, float] = {}
         failures: dict[str, str] = {}
         for name, by_dtype in self.criteria.items():

@@ -16,7 +16,8 @@ def shuffle(w: torch.Tensor) -> torch.Tensor:
 
 def spread(t: torch.Tensor, rows: int, generator: torch.Generator) -> torch.Tensor:
     """t with each rows x 128 block times its own factor in [1/4, 4], so blocks' scales differ and a
-    kernel reading the wrong block's scale fails."""
+    kernel reading the wrong block's scale fails.
+    """
     r, c = t.shape
     factor = 4 ** (2 * torch.rand(-(-r // rows), -(-c // 128), generator=generator) - 1)
     return t * factor.repeat_interleave(rows, 0).repeat_interleave(128, 1)[:r, :c]
@@ -26,7 +27,8 @@ def quantize(
     t: torch.Tensor, rows: int, dtype: torch.dtype, scale_dtype: torch.dtype
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """t in dtype with one scale per rows x 128 block, the block's largest magnitude made dtype's largest
-    value; an e8m0 scale rounded up to a power of two."""
+    value; an e8m0 scale rounded up to a power of two.
+    """
     r, c = t.shape
     padded = torch.nn.functional.pad(t, (0, -c % 128, 0, -r % rows))
     blocks = padded.view(padded.shape[0] // rows, rows, padded.shape[1] // 128, 128)
@@ -42,7 +44,8 @@ class GemmA8W8BlockscaleBpreshuffleInitializer(Initializer):
     in magnitude, quantized with a scale per 1 x 128 and per 128 x 128 block, the weights shuffled.
     x_scale's bytes are column-major either way; fp32 ones come in two groups that differ only in
     their strides: sglang passes a column-major view, vLLM a contiguous tensor. e8m0 ones are
-    contiguous only, as aiter wants. Only a workload fixed in full, for now."""
+    contiguous only, as aiter wants. Only a workload fixed in full, for now.
+    """
 
     def generate(self, workload: Workload, seed: int) -> list[dict[str, Any]]:
         if workload.trace is not None or not workload.is_fixed():

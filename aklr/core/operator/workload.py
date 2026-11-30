@@ -71,7 +71,8 @@ class Workload:
     """An operator's Definition inputs specialized: each axis to a FixedValue or a RangeValue, each input
     to a TensorValue or a ScalarValue. What is not written is not compared. A workload not fixed in full
     brings a trace, which its operator's Initializer makes the test inputs from. A call reads as a
-    workload fixed in full, and kernels are picked by the workloads containing it."""
+    workload fixed in full, and kernels are picked by the workloads containing it.
+    """
 
     operator: str  # name@version
     definition: Definition = field(repr=False, compare=False)  # what this specializes; not in JSON
@@ -82,7 +83,8 @@ class Workload:
     @classmethod
     def from_call(cls, operator: str, definition: Definition, call: dict[str, Any]) -> "Workload":
         """The workload of a call, which holds the inputs by name: each input as it is, each axis as the
-        tensors passed have it. An operator whose calls read otherwise overrides this."""
+        tensors passed have it. An operator whose calls read otherwise overrides this.
+        """
         axes: dict[str, Value] = {}
         inputs: dict[str, Value] = {}
         for name, arg in definition.inputs.items():
@@ -99,7 +101,8 @@ class Workload:
     @classmethod
     def from_json(cls, operator: str, definition: Definition, data: dict[str, Any]) -> "Workload":
         """A workload from JSON, checked against its operator: the axes and inputs it has, the dtypes and
-        values it allows, and a trace unless fixed in full."""
+        values it allows, and a trace unless fixed in full.
+        """
         if data["operator"] != operator:
             raise ValueError(f"a workload of {data['operator']}, not {operator}")
         axes, inputs = data.get("axes", {}), data.get("inputs", {})
@@ -126,8 +129,8 @@ class Workload:
 
     def contains(self, other: "Workload") -> bool:
         """Whether every value written here contains other's; other without that axis or input does not
-        match. Both fixed in full, it is whether they are equal. At run time, other is what a call reads
-        as."""
+        match. Both fixed in full, it is whether they are equal. At run time, other is what a call reads as.
+        """
         return other.operator == self.operator and all(
             name in theirs and value.contains(theirs[name])
             for ours, theirs in ((self.axes, other.axes), (self.inputs, other.inputs))
@@ -136,7 +139,8 @@ class Workload:
 
     def is_fixed(self) -> bool:
         """Every input written, and every axis of the tensors passed written as one size: what a call
-        reads as."""
+        reads as.
+        """
         passed = [
             arg
             for name, arg in self.definition.inputs.items()

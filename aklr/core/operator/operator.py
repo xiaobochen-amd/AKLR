@@ -14,7 +14,8 @@ from aklr.core.operator.workload import Workload
 
 class Operator:
     """One operator, written once: its interface, its right answer, what it must beat, and how its
-    test inputs are made. A subclass sets every field below and holds no sizes."""
+    test inputs are made. A subclass sets every field below and holds no sizes.
+    """
 
     name: str  # name@version
     definition: Definition
@@ -28,7 +29,8 @@ class Operator:
         """The outputs for these inputs as meta tensors: shape and dtype, no data, no device. It only
         infers; the framework allocates from what it returns. inputs holds every input by name, the ones
         left out at their default. By default an output's axes are read off the input tensors and its
-        dtype is its only allowed one; an operator overrides this when that is not enough."""
+        dtype is its only allowed one; an operator overrides this when that is not enough.
+        """
         sizes: dict[str, int] = {}
         for name, arg in cls.definition.inputs.items():
             value = inputs.get(name)
