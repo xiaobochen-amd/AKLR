@@ -3,5 +3,17 @@
 
 from aklr.core.kernel.build import build
 from aklr.core.kernel.kernel import Kernel
+from aklr.core.kernel.result import Result, Results, TaskResult, qualified, speedup
 
-__all__ = ["Kernel", "build"]
+__all__ = [
+    # kernel
+    "Kernel",
+    # build
+    "build",
+    # result
+    "Results",
+    "Result",
+    "TaskResult",
+    "qualified",
+    "speedup",
+]

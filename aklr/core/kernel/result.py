@@ -1,0 +1,126 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
+
+from dataclasses import dataclass
+from typing import Any
+
+from aklr.core.operator import Operator, Workload
+
+MIN_SPEEDUP = 1.05
+# what a kernel must pass on a workload to be used there, and evaluation stops a kernel failing; the other
+# tasks that must pass join once written
+REQUIRED = ("correctness",)
+
+
+@dataclass(frozen=True, kw_only=True)
+class TaskResult:
+    """One task's result on a workload: whether the kernel passed, None for a task that only measures;
+    whether the baseline did, for a task that checks it too; what it measured, a value per metric, which
+    the task makes of its groups of inputs as suits it; and what went wrong, the kernel's or the baseline's.
+    """
+
+    task: str
+    passed: bool | None
+    baseline_passed: bool | None = None
+    metrics: dict[str, Any]
+    reason: str | None = None
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> "TaskResult":
+        return cls(
+            task=data["task"],
+            passed=data["passed"],
+            baseline_passed=data.get("baseline_passed"),
+            metrics=data["metrics"],
+            reason=data.get("reason"),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        data: dict[str, Any] = {"task": self.task, "passed": self.passed}
+        if self.baseline_passed is not None:
+            data["baseline_passed"] = self.baseline_passed
+        data["metrics"] = self.metrics
+        if self.reason is not None:
+            data["reason"] = self.reason
+        return data
+
+
+@dataclass(frozen=True, kw_only=True)
+class Result:
+    """A kernel on one workload: the result of each task run on it."""
+
+    workload: Workload
+    tasks: tuple[TaskResult, ...]
+
+    @classmethod
+    def from_json(cls, operator: type[Operator], data: dict[str, Any]) -> "Result":
+        return cls(
+            workload=operator.workload.from_json(operator.name, operator.definition, data["workload"]),
+            tasks=tuple(TaskResult.from_json(task) for task in data["tasks"]),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return {"workload": self.workload.to_json(), "tasks": [task.to_json() for task in self.tasks]}
+
+    def task(self, name: str) -> TaskResult | None:
+        """The named task's result; None if it did not run."""
+        return next((task_result for task_result in self.tasks if task_result.task == name), None)
+
+
+@dataclass(frozen=True, kw_only=True)
+class Results:
+    """A kernel's results file, results/<id>.results.json, which evaluation writes and the runtime reads:
+    the machine they were measured on, the seed and the groups of inputs drawn from it per workload, the
+    hashes telling whether they still hold (the trace files' by path), and a result per workload.
+    """
+
+    kernel: str  # the kernel's id
+    machine: str
+    seed: int
+    repeats: int
+    hashes: dict[str, Any]  # kernel, template, stack, and traces: {path: hash}
+    results: tuple[Result, ...]
+
+    @classmethod
+    def from_json(cls, operator: type[Operator], data: dict[str, Any]) -> "Results":
+        return cls(
+            kernel=data["kernel"],
+            machine=data["machine"],
+            seed=data["seed"],
+            repeats=data["repeats"],
+            hashes=data["hashes"],
+            results=tuple(Result.from_json(operator, result) for result in data["results"]),
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "kernel": self.kernel,
+            "machine": self.machine,
+            "seed": self.seed,
+            "repeats": self.repeats,
+            "hashes": self.hashes,
+            "results": [result.to_json() for result in self.results],
+        }
+
+
+def speedup(result: Result) -> float | None:
+    """How many times as fast as the baseline the kernel is on this workload; None if not measured."""
+    performance = result.task("performance")
+    if performance is None:
+        return None
+    return performance.metrics["baseline_ms"] / performance.metrics["kernel_ms"]
+
+
+def qualified(result: Result) -> bool:
+    """Whether the kernel may be used on this workload, the one rule for the runtime and for CI: every task
+    in REQUIRED passed, the baseline was right there too (else the workload stays closed until someone finds
+    out why), and the kernel is at least MIN_SPEEDUP times as fast. A task that did not run has not passed.
+    """
+    for name in REQUIRED:
+        task_result = result.task(name)
+        if task_result is None or not task_result.passed:
+            return False
+    if any(task_result.baseline_passed is False for task_result in result.tasks):
+        return False
+    times = speedup(result)
+    return times is not None and times >= MIN_SPEEDUP
