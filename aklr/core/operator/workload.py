@@ -53,7 +53,7 @@ class TensorValue(Value):
     dtype: torch.dtype | None
 
     def to_json(self) -> dict[str, Any]:
-        return {"tensor": _encode(self.dtype)}
+        return {"tensor": None if self.dtype is None else {"dtype": _encode(self.dtype)}}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -170,9 +170,11 @@ def _axis_from_json(name: str, data: dict[str, Any], definition: Definition) -> 
 def _input_from_json(name: str, data: dict[str, Any], definition: Definition) -> Value:
     arg = definition.inputs.get(name)
     if isinstance(arg, Tensor) and list(data) == ["tensor"]:
-        dtype = None if data["tensor"] is None else _dtype(data["tensor"])
-        if dtype in arg.dtypes or (dtype is None and arg.optional):
-            return TensorValue(dtype=dtype)
+        tensor = data["tensor"]  # {"dtype": name}; None for one not passed
+        if tensor is None or list(tensor) == ["dtype"]:
+            dtype = None if tensor is None else _dtype(tensor["dtype"])
+            if dtype in arg.dtypes or (dtype is None and arg.optional):
+                return TensorValue(dtype=dtype)
     if isinstance(arg, Scalar) and list(data) == ["scalar"]:
         value = _decode(arg.type, data["scalar"])
         if not arg.values or value in arg.values or (value is None and arg.optional):
