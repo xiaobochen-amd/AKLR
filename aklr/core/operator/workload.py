@@ -2,7 +2,6 @@
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
 import enum
-import json
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any
@@ -98,10 +97,9 @@ class Workload:
         return cls(operator=operator, definition=definition, axes=axes, inputs=inputs)
 
     @classmethod
-    def from_json(cls, operator: str, definition: Definition, text: str) -> "Workload":
+    def from_json(cls, operator: str, definition: Definition, data: dict[str, Any]) -> "Workload":
         """A workload from JSON, checked against its operator: the axes and inputs it has, the dtypes and
         values it allows, and a trace unless fixed in full."""
-        data = json.loads(text)
         if data["operator"] != operator:
             raise ValueError(f"a workload of {data['operator']}, not {operator}")
         axes, inputs = data.get("axes", {}), data.get("inputs", {})
@@ -116,7 +114,7 @@ class Workload:
             raise ValueError(f"{operator}: a workload not fixed in full needs a trace")
         return workload
 
-    def to_json(self) -> str:
+    def to_json(self) -> dict[str, Any]:
         data: dict[str, Any] = {
             "operator": self.operator,
             "axes": {name: value.to_json() for name, value in self.axes.items()},
@@ -124,7 +122,7 @@ class Workload:
         }
         if self.trace is not None:
             data["trace"] = self.trace
-        return json.dumps(data)
+        return data
 
     def contains(self, other: "Workload") -> bool:
         """Whether every value written here contains other's; other without that axis or input does not

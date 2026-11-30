@@ -1,0 +1,87 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
+
+import re
+from dataclasses import dataclass
+from pathlib import PurePosixPath
+from typing import Any
+
+from packaging.specifiers import InvalidSpecifier, SpecifierSet
+
+from aklr.core.operator import Operator, Workload
+
+LANGUAGES = ("triton", "flydsl", "hip")  # each also the library its kernels must name in requires
+
+
+@dataclass(frozen=True, kw_only=True)
+class Kernel:
+    """A task and its answer: which operator, which workloads it takes, which GPU architecture it runs on,
+    and the code an agent wrote for it. One JSON file each, impl/<id>.json; its results are kept apart, in
+    results/<id>.results.json."""
+
+    id: str  # 8 hex digits, the file's name; not in JSON
+    operator: str  # name@version
+    description: str
+    arch: str  # such as gfx950
+    workloads: tuple[Workload, ...]
+    language: str
+    requires: dict[str, str]  # library -> version specifier, such as {"triton": ">=3.8"}
+    entry: str  # file::function, called as the operator's function is
+    sources: dict[str, str]  # file -> source
+
+    @classmethod
+    def from_json(cls, id: str, operator: type[Operator], data: dict[str, Any]) -> "Kernel":
+        """A kernel from JSON, every field checked. Whoever reads the file adds its path to what is
+        raised."""
+        if not re.fullmatch(r"[0-9a-f]{8}", id):
+            raise ValueError(f"id {id!r} is not 8 hex digits")
+        if data["operator"] != operator.name:
+            raise ValueError(f"a kernel of {data['operator']}, not {operator.name}")
+        kernel = cls(
+            id=id,
+            operator=operator.name,
+            description=data["description"],
+            arch=data["arch"],
+            workloads=tuple(
+                operator.workload.from_json(operator.name, operator.definition, workload)
+                for workload in data["workloads"]
+            ),
+            language=data["language"],
+            requires=data["requires"],
+            entry=data["entry"],
+            sources=data["sources"],
+        )
+        if not kernel.description:
+            raise ValueError("the description is empty")
+        if not re.fullmatch(r"gfx[0-9a-f]+", kernel.arch):
+            raise ValueError(f"arch {kernel.arch!r} is not an architecture such as gfx950")
+        if not kernel.workloads:
+            raise ValueError("no workload")
+        if kernel.language not in LANGUAGES:
+            raise ValueError(f"language {kernel.language!r} is not one of {LANGUAGES}")
+        if kernel.language not in kernel.requires:
+            raise ValueError(f"requires names no {kernel.language} version")
+        for name, specifier in kernel.requires.items():
+            try:
+                SpecifierSet(specifier)
+            except InvalidSpecifier:
+                raise ValueError(f"requires {name}: {specifier!r} is not a version specifier") from None
+        file, _, function = kernel.entry.partition("::")
+        if file not in kernel.sources or not function.isidentifier():
+            raise ValueError(f"entry {kernel.entry!r} is not file::function of a file among the sources")
+        for path in map(PurePosixPath, kernel.sources):
+            if path.is_absolute() or ".." in path.parts:
+                raise ValueError(f"source {path} is outside the kernel")
+        return kernel
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "operator": self.operator,
+            "description": self.description,
+            "arch": self.arch,
+            "workloads": [workload.to_json() for workload in self.workloads],
+            "language": self.language,
+            "requires": self.requires,
+            "entry": self.entry,
+            "sources": self.sources,
+        }

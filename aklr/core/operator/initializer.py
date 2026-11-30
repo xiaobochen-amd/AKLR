@@ -37,7 +37,8 @@ class Initializer:
         random on the default device, floating point only. An operator with more to it overrides this."""
         if workload.trace is not None or not workload.is_fixed():
             raise NotImplementedError(
-                f"{type(self).__name__} makes only a workload fixed in full without a trace; override generate"
+                f"{type(self).__name__} makes only a workload fixed in full without a trace;"
+                " override generate"
             )
         sizes = {name: value.size for name, value in workload.axes.items() if isinstance(value, FixedValue)}
         generator = torch.Generator(device=torch.get_default_device()).manual_seed(seed)
