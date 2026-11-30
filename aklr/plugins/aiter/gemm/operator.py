@@ -7,6 +7,7 @@ import torch
 
 from aklr.core.operator import Axis, Definition, Operator, Scalar, Tensor
 from aklr.plugins.aiter.gemm.baseline import GemmA8W8BlockscaleBpreshuffleBaseline
+from aklr.plugins.aiter.gemm.initializer import GemmA8W8BlockscaleBpreshuffleInitializer
 from aklr.plugins.aiter.gemm.reference import GemmA8W8BlockscaleBpreshuffleReference
 
 FP8 = (torch.float8_e4m3fn, torch.float8_e4m3fnuz)
@@ -46,7 +47,9 @@ class GemmA8W8BlockscaleBpreshuffle(Operator):
             "w_scale": Tensor(
                 shape=(n_blocks, k_blocks),
                 dtypes=SCALE,
-                description="scale per 128 x 128 block of WQ, the dtype of x_scale; e8m0 ones need n % 128 == 0",
+                description=(
+                    "scale per 128 x 128 block of WQ, the dtype of x_scale; e8m0 ones need n % 128 == 0"
+                ),
             ),
             "dtype": Scalar(
                 type=torch.dtype,
@@ -67,10 +70,9 @@ class GemmA8W8BlockscaleBpreshuffle(Operator):
 
     reference = GemmA8W8BlockscaleBpreshuffleReference
     baseline = GemmA8W8BlockscaleBpreshuffleBaseline
+    initializer = GemmA8W8BlockscaleBpreshuffleInitializer
 
     @classmethod
     def infer_outputs(cls, inputs: dict[str, Any]) -> dict[str, torch.Tensor]:
         XQ, WQ = inputs["XQ"], inputs["WQ"]
         return {"out": torch.empty(XQ.shape[0], WQ.shape[0], dtype=inputs["dtype"], device="meta")}
-
-    # TODO: initializer
