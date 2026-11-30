@@ -17,7 +17,7 @@ class Operator:
     test inputs are made. A subclass sets every field below and holds no sizes.
     """
 
-    name: str  # name@version
+    name: str  # source.name@version; source: aiter, sglang or vllm, the engine whose function it follows
     definition: Definition
     reference: type[Reference]
     baseline: type[Baseline]

@@ -21,7 +21,7 @@ class Kernel:
     """
 
     id: str  # 8 hex digits, the file's name; not in JSON
-    operator: str  # name@version
+    operator: str  # source.name@version
     description: str
     arch: str  # such as gfx950
     workloads: tuple[Workload, ...]

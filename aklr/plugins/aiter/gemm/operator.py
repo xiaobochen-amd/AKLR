@@ -22,7 +22,7 @@ k_blocks = Axis(name="k_blocks", description="ceil(k / 128): one scale per 128 v
 
 
 class GemmA8W8BlockscaleBpreshuffle(Operator):
-    name = "gemm_a8w8_blockscale_bpreshuffle@1.0"
+    name = "aiter.gemm_a8w8_blockscale_bpreshuffle@1.0"
     definition = Definition(
         description=(
             "out = (XQ * x_scale) @ (WQ * w_scale).T, a scale per 1 x 128 block of XQ and per"

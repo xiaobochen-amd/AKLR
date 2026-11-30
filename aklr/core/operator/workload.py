@@ -74,7 +74,7 @@ class Workload:
     workload fixed in full, and kernels are picked by the workloads containing it.
     """
 
-    operator: str  # name@version
+    operator: str  # source.name@version
     definition: Definition = field(repr=False, compare=False)  # what this specializes; not in JSON
     axes: dict[str, Value]
     inputs: dict[str, Value]
