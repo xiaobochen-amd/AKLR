@@ -2,6 +2,7 @@
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
 from dataclasses import dataclass
+from typing import Any
 
 import torch
 
@@ -60,3 +61,24 @@ class Definition:
                 not isinstance(given, Tensor) or given.shape != output.shape or given.dtypes != output.dtypes
             ):
                 raise ValueError(f"input and output {name!r} must be tensors of the same shape and dtypes")
+
+    def bind(self, args: tuple[Any, ...], kwargs: dict[str, Any]) -> dict[str, Any]:
+        """A call's inputs by name, as the function would take them: args in the order of inputs, then
+        kwargs, and every input left out at its default (a tensor's is None). Raises TypeError where the
+        function would.
+        """
+        if len(args) > len(self.inputs):
+            raise TypeError(f"{len(args)} inputs given, {len(self.inputs)} taken")
+        given = dict(zip(self.inputs, args, strict=False))
+        for name, value in kwargs.items():
+            if name not in self.inputs:
+                raise TypeError(f"no input is named {name!r}")
+            if name in given:
+                raise TypeError(f"input {name!r} is given twice")
+            given[name] = value
+        for name, arg in self.inputs.items():
+            if name not in given:
+                if not arg.optional:
+                    raise TypeError(f"input {name!r} is not given")
+                given[name] = arg.default if isinstance(arg, Scalar) else None
+        return given
