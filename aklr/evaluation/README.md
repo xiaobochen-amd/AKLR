@@ -25,15 +25,23 @@ python -m aklr evaluate \
 
 ## task
 
+### P0
+
+| task | 测什么 | 必须通过 | 已实现 |
+|---|---|---|---|
+| static_check | 不运行 kernel，只看 kernel 文件和源码：格式对不对、入口参数和算子对得上、没有不许的写法（全局状态、改进程级设置、把 GPU 的数读回 CPU、打印、读写文件）、只 import 允许的库 | 是 | 否 |
+| correctness | 和 Reference 比。baseline 也和 Reference 比，对不上就关闭这条 workload、报出来查（可能是 Reference 写错了） | 是 | 是 |
+| cudagraph | 录一次 CUDA graph，换几组输入重放，每次都对 | 是 | 否 |
+| torch_compile | 能被 torch.compile 编译，编译后结果也对 | 是 | 否 |
+| performance | 和 baseline 比快多少，只测不判 | 否 | 是 |
+
+### P1
+
 | task | 测什么 | 必须通过 |
 |---|---|---|
-| static_check | 不运行 kernel，只看 kernel 文件和源码：格式对不对、入口参数和算子对得上、没有不许的写法（全局状态、改进程级设置、把 GPU 的数读回 CPU、打印、读写文件）、只 import 允许的库 | 是 |
-| correctness | 和 Reference 比。baseline 也和 Reference 比，对不上就关闭这条 workload、报出来查（可能是 Reference 写错了） | 是 |
-| cudagraph | 录一次 CUDA graph，换几组输入重放，每次都对 | 是 |
-| torch_compile | 能被 torch.compile 编译，编译后结果也对 | 是 |
-| performance | 和 baseline 比快多少，只测不判 | 否 |
-
-现在实现了 correctness 和 performance。下一阶段：deterministic、memory_safety、kernel 质量。
+| deterministic | 同样的输入跑两次，结果一样 | 否，只记录 |
+| memory_safety | 只写该写的输出：不越界（输出两边放哨兵字节，跑完看有没有被改），不改不该改的输入 | 待定 |
+| kernel 质量 | 一个角度一个 task；怎么评估还没定 | 否，只记录 |
 
 ## 怎么跑
 
