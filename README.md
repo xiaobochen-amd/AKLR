@@ -10,3 +10,11 @@
 | Kimi-K3.1 | `moonshotai/Kimi-K3.1-Pro` |
 | Muse | `meta-models/Muse-Spark-Open-816B-A42B` |
 | MiniMax-M3 | `MiniMaxAI/MiniMax-M3` |
+
+# 环境变量
+
+| 变量 | 作用 | 默认 |
+|---|---|---|
+| `AKLR_KERNEL_CACHE_DIR` | kernel 的缓存目录 | `~/.cache/aklr/kernels` |
+| `AKLR_PLUGIN` | 插件总开关：`0` 全关；`1` 时看各插件自己的开关 | `1` |
+| `AKLR_PLUGIN_AITER` | aiter 插件 | `1` |
