@@ -1,9 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
-import hashlib
 import importlib
-import json
 import os
 import shutil
 import sys
@@ -51,15 +49,14 @@ BUILDERS: dict[str, Builder] = {"triton": PythonBuilder(), "flydsl": PythonBuild
 
 
 def build(kernel: Kernel) -> Callable[..., Any]:
-    """The kernel's entry, ready to call: its sources written once to a directory named after their hash,
+    """The kernel's entry, ready to call: its sources written once to a directory named after its code_hash,
     under $AKLR_KERNEL_CACHE_DIR (~/.cache/aklr/kernels by default), then loaded by its language's Builder.
     """
     builder = BUILDERS.get(kernel.language)
     if builder is None:
         raise NotImplementedError(f"cannot build {kernel.language} kernels yet")
-    key = json.dumps([kernel.language, kernel.entry, kernel.sources], sort_keys=True)
     root = Path(os.environ.get("AKLR_KERNEL_CACHE_DIR", Path.home() / ".cache" / "aklr" / "kernels"))
-    directory = root / hashlib.sha256(key.encode()).hexdigest()[:16]
+    directory = root / kernel.code_hash()[:16]
     if not directory.exists():
         _write(kernel.sources, directory)
     return builder.load(kernel, directory)

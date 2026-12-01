@@ -2,7 +2,6 @@
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
 import functools
-import hashlib
 import importlib
 import json
 import pkgutil
@@ -44,7 +43,7 @@ def evaluate(
             machine=machine(devices[0]),
             seed=seed,
             repeats=repeats,
-            hashes={"kernel": _code_hash(kernel)},
+            hashes={"kernel": kernel.code_hash()},
             results=tuple(
                 Result(workload=workload, tasks=tuple(workload_results))
                 for workload, workload_results in zip(kernel.workloads, task_results[kernel.id], strict=True)
@@ -101,12 +100,6 @@ def _run(
         if task.required:
             testing = [kernel for kernel in testing if all(result.passed for result in results[kernel.id])]
     return task_results
-
-
-def _code_hash(kernel: Kernel) -> str:
-    """Of the kernel's code, its workloads left out: adding one keeps the others' results."""
-    code = json.dumps([kernel.language, kernel.requires, kernel.entry, kernel.sources], sort_keys=True)
-    return hashlib.sha256(code.encode()).hexdigest()
 
 
 def find_operator(name: str) -> type[Operator]:

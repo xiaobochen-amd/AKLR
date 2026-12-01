@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
+import hashlib
+import json
 import re
 from dataclasses import dataclass
 from pathlib import PurePosixPath
@@ -85,3 +87,10 @@ class Kernel:
             "entry": self.entry,
             "sources": self.sources,
         }
+
+    def code_hash(self) -> str:
+        """sha256 of the kernel's code, its workloads left out: adding one keeps the others' results. Results
+        are checked against it, and build names its directory after it.
+        """
+        code = json.dumps([self.language, self.requires, self.entry, self.sources], sort_keys=True)
+        return hashlib.sha256(code.encode()).hexdigest()
