@@ -45,14 +45,14 @@ python -m aklr evaluate \
 
 ## 怎么跑
 
-- 开跑前先查版本：kernel 和它的算子写的 `requires`，本机装的库不满足，这个 kernel 就不测，打印原因；一个都不剩就报错退出。
+- 开跑前先查：kernel 写的架构和本机不一样，或者 kernel 和它的算子写的 `requires` 本机装的库不满足，这个 kernel 就不测，打印原因；一个都不剩就报错退出。
 - task 按 `--tasks` 的顺序一个接一个跑：一个 task 测完所有 kernel，下一个才开始。
 - 每个 task 自己决定怎么并行：static_check 在 CPU 上逐个查；用 GPU 的 task 把 kernel 分到各张卡上，单卡算子并行，多卡算子逐个跑。卡数不够某个多卡算子时，开始前报错退出。
 - 一个 kernel 在必须通过的 task 上有任何一条 workload 没通过，后面的 task 不再测它。
 
 ## 代码
 
-- `runner.py`：去掉版本对不上的 kernel，按顺序跑 task，去掉没通过的 kernel，写出结果和报告；按名字找算子（扫 `aklr/plugins` 下的 `operator.py`）。
+- `runner.py`：去掉架构、版本对不上的 kernel，按顺序跑 task，去掉没通过的 kernel，写出结果和报告；按名字找算子（扫 `aklr/plugins` 下的 `operator.py`）。
 - `task.py`：task 的基类：拿到要测的 kernel、卡、种子，交出每条 workload 的结果。
 - `tasks/`：每个 task 一个文件。
 - `parallel.py`：把任务分到各张卡上，每个任务一个新进程；报错或进程退出都记为失败。现在只支持单卡。

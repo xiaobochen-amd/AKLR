@@ -10,12 +10,11 @@ import random
 from collections.abc import Iterator
 from pathlib import Path
 
-import torch
-
 import aklr.plugins
 from aklr.core.kernel import Kernel, Result, Results, TaskResult
 from aklr.core.logger import logger
 from aklr.core.operator import Operator
+from aklr.core.platform.device import arch, machine
 from aklr.core.platform.versions import unmet
 from aklr.evaluation.task import Task
 
@@ -35,15 +34,14 @@ def evaluate(
     """Each kernel's results, the kernels in the files at paths that can be tested here put through tasks.
     repeats seeds are drawn from seed, each making a group of inputs or more per workload.
     """
-    kernels = _testable_kernels(paths)
+    kernels = _testable_kernels(paths, devices[0])
     draw = random.Random(seed)
     seeds = [draw.randrange(2**63) for _ in range(repeats)]
     task_results = _run(tasks, kernels, devices, seeds)
-    machine = torch.cuda.get_device_name(devices[0])
     return [
         Results(
             kernel=kernel.id,
-            machine=machine,
+            machine=machine(devices[0]),
             seed=seed,
             repeats=repeats,
             hashes={"kernel": _code_hash(kernel)},
@@ -56,22 +54,25 @@ def evaluate(
     ]
 
 
-def _testable_kernels(paths: list[Path]) -> list[Kernel]:
-    """The kernels in the files at paths, but those whose requires, or their operators', the installed
-    libraries miss: a warning says why each is left out.
+def _testable_kernels(paths: list[Path], device: int) -> list[Kernel]:
+    """The kernels in the files at paths, but those for another arch than device's, or whose requires, or
+    their operators', the installed libraries miss: a warning says why each is left out.
     """
     kernels = [_read_kernel(path) for path in paths]
     if len({kernel.id for kernel in kernels}) < len(kernels):
         raise ValueError("a kernel is given twice")
+    device_arch = arch(device)
     testable = []
     for kernel in kernels:
-        missed = unmet(find_operator(kernel.operator).requires) + unmet(kernel.requires)
-        if missed:
-            logger.warning("%s is not tested: %s", kernel.id, "; ".join(missed))
+        reasons = unmet(find_operator(kernel.operator).requires) + unmet(kernel.requires)
+        if kernel.arch != device_arch:
+            reasons.append(f"it is for {kernel.arch}, the device is {device_arch}")
+        if reasons:
+            logger.warning("%s is not tested: %s", kernel.id, "; ".join(reasons))
         else:
             testable.append(kernel)
     if not testable:
-        raise ValueError("no kernel can be tested with the libraries installed")
+        raise ValueError("no kernel can be tested here")
     return testable
 
 
