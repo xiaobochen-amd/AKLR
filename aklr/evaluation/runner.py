@@ -71,6 +71,15 @@ def _hash(kernel: Kernel) -> str:
     return hashlib.sha256(code.encode()).hexdigest()
 
 
+def kernel_files(given: list[Path] | None) -> list[Path]:
+    """The kernel files given, a directory standing for its *.json; none given, every kernel's: impl/*.json
+    in the operators' directories under aklr/plugins.
+    """
+    if not given:
+        return sorted(Path(aklr.plugins.__file__).parent.glob("**/impl/*.json"))
+    return [file for path in given for file in (sorted(path.glob("*.json")) if path.is_dir() else [path])]
+
+
 def find(name: str) -> type[Operator]:
     """The operator of this name (source.name@version), as a kernel file names it."""
     operators = _operators()
