@@ -8,7 +8,7 @@ from typing import Any
 from aklr.core.kernel import Kernel, TaskResult, build
 from aklr.core.operator import Operator, Workload
 from aklr.evaluation.parallel import spread
-from aklr.evaluation.runner import find
+from aklr.evaluation.runner import find_operator
 from aklr.evaluation.task import Task, by_kernel, call, inputs
 
 
@@ -25,7 +25,7 @@ class CorrectnessTask(Task):
 
 
 def _check(kernel: Kernel, seeds: list[int]) -> list[TaskResult]:
-    operator = find(kernel.operator)
+    operator = find_operator(kernel.operator)
     function = build(kernel)
     return [_check_workload(operator, function, workload, seeds) for workload in kernel.workloads]
 
