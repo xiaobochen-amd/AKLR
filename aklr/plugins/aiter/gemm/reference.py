@@ -25,12 +25,10 @@ class GemmA8W8BlockscaleBpreshuffleReference(Reference):
         x_scale: torch.Tensor,
         w_scale: torch.Tensor,
         dtype: torch.dtype = torch.bfloat16,
-        out: torch.Tensor | None = None,
     ) -> torch.Tensor:
         m, k = XQ.shape
         n = WQ.shape[0]
         # x_scale's bytes are column-major, whatever its strides
         x_scale = x_scale.as_strided(x_scale.shape, (1, m)).float().repeat_interleave(128, 1)[:, :k]
         w_scale = w_scale.float().repeat_interleave(128, 0).repeat_interleave(128, 1)[:n, :k]
-        result = (XQ.float() * x_scale) @ (unshuffle(WQ).float() * w_scale).T
-        return result.to(dtype) if out is None else out.copy_(result)
+        return ((XQ.float() * x_scale) @ (unshuffle(WQ).float() * w_scale).T).to(dtype)

@@ -29,7 +29,7 @@ python -m aklr evaluate \
 
 | task | 测什么 | 必须通过 | 已实现 |
 |---|---|---|---|
-| static_check | 不运行 kernel，只看 kernel 文件和源码：格式对不对、入口参数和算子对得上、没有不许的写法（全局状态、改进程级设置、把 GPU 的数读回 CPU、打印、读写文件）、只 import 允许的库 | 是 | 否 |
+| static_check | 不运行 kernel，只看 kernel 文件和源码：格式对不对、入口参数和算子对得上、没有不许的写法（全局状态、改进程级设置、把 GPU 的数读回 CPU、打印、读写文件、调用自己要替换的那个引擎函数）、只 import 允许的库 | 是 | 否 |
 | correctness | 和 Reference 比。baseline 也和 Reference 比，对不上就关闭这条 workload、报出来查（可能是 Reference 写错了） | 是 | 是 |
 | cudagraph | 录一次 CUDA graph，换几组输入重放，每次都对 | 是 | 否 |
 | torch_compile | 能被 torch.compile 编译，编译后结果也对 | 是 | 否 |
@@ -45,13 +45,14 @@ python -m aklr evaluate \
 
 ## 怎么跑
 
+- 开跑前先查版本：kernel 和它的算子写的 `requires`，本机装的库不满足，这个 kernel 就不测，打印原因；一个都不剩就报错退出。
 - task 按 `--tasks` 的顺序一个接一个跑：一个 task 测完所有 kernel，下一个才开始。
 - 每个 task 自己决定怎么并行：static_check 在 CPU 上逐个查；用 GPU 的 task 把 kernel 分到各张卡上，单卡算子并行，多卡算子逐个跑。卡数不够某个多卡算子时，开始前报错退出。
 - 一个 kernel 在必须通过的 task 上有任何一条 workload 没通过，后面的 task 不再测它。
 
 ## 代码
 
-- `runner.py`：按顺序跑 task，去掉没通过的 kernel，写出结果和报告；按名字找算子（扫 `aklr/plugins` 下的 `operator.py`）。
+- `runner.py`：去掉版本对不上的 kernel，按顺序跑 task，去掉没通过的 kernel，写出结果和报告；按名字找算子（扫 `aklr/plugins` 下的 `operator.py`）。
 - `task.py`：task 的基类：拿到要测的 kernel、卡、种子，交出每条 workload 的结果。
 - `tasks/`：每个 task 一个文件。
 - `parallel.py`：把任务分到各张卡上，每个任务一个新进程；报错或进程退出都记为失败。现在只支持单卡。

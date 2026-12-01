@@ -17,7 +17,8 @@ class Operator:
     test inputs are made. A subclass sets every field below and holds no sizes.
     """
 
-    name: str  # source.name@version; source: aiter, sglang or vllm, the engine whose function it follows
+    name: str  # source.name@version: the engine whose function it follows, the function's interface version
+    requires: dict[str, str]  # the engine versions it was tested on, such as {"aiter": "==0.1.30"}
     definition: Definition
     reference: type[Reference]
     baseline: type[Baseline]

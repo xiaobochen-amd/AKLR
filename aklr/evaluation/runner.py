@@ -14,7 +14,9 @@ import torch
 
 import aklr.plugins
 from aklr.core.kernel import Kernel, Result, Results, TaskResult
+from aklr.core.logger import logger
 from aklr.core.operator import Operator
+from aklr.core.platform.versions import unmet
 from aklr.evaluation.task import Task
 
 
@@ -22,12 +24,16 @@ def evaluate(
     paths: list[Path], tasks: list[Task], devices: list[int], seed: int, repeats: int
 ) -> list[Results]:
     """The kernels in the files at paths put through tasks one after another, each task over all of them
-    before the next. A kernel that fails a task that must pass is tested no further. repeats seeds are drawn
+    before the next. A kernel is not tested when the installed libraries miss its requires or its operator's,
+    a warning saying why, and tested no further once it fails a task that must pass. repeats seeds are drawn
     from seed, each making a group of inputs or more per workload.
     """
     kernels = [_read(path) for path in paths]
     if len({kernel.id for kernel in kernels}) < len(kernels):
         raise ValueError("a kernel is given twice")
+    kernels = [kernel for kernel in kernels if _testable(kernel)]
+    if not kernels:
+        raise ValueError("no kernel can be tested with the libraries installed")
     draw = random.Random(seed)
     seeds = [draw.randrange(2**63) for _ in range(repeats)]
     done: dict[str, list[list[TaskResult]]] = {
@@ -63,6 +69,14 @@ def evaluate(
 def _read(path: Path) -> Kernel:
     data = json.loads(path.read_text())
     return Kernel.from_json(path.stem, find(data["operator"]), data)
+
+
+def _testable(kernel: Kernel) -> bool:
+    """Whether the installed libraries meet the kernel's requires and its operator's; a warning when not."""
+    missed = unmet(find(kernel.operator).requires) + unmet(kernel.requires)
+    if missed:
+        logger.warning("%s is not tested: %s", kernel.id, "; ".join(missed))
+    return not missed
 
 
 def _hash(kernel: Kernel) -> str:

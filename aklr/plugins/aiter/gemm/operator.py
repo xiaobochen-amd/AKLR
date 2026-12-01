@@ -22,7 +22,8 @@ k_blocks = Axis(name="k_blocks", description="ceil(k / 128): one scale per 128 v
 
 
 class GemmA8W8BlockscaleBpreshuffle(Operator):
-    name = "aiter.gemm_a8w8_blockscale_bpreshuffle@1.0"
+    name = "aiter.gemm_a8w8_blockscale_bpreshuffle@2"
+    requires = {"aiter": "==0.1.30"}
     definition = Definition(
         description=(
             "out = (XQ * x_scale) @ (WQ * w_scale).T, a scale per 1 x 128 block of XQ and per"
@@ -57,12 +58,6 @@ class GemmA8W8BlockscaleBpreshuffle(Operator):
                 description="dtype of out",
                 optional=True,
                 default=torch.bfloat16,
-            ),
-            "out": Tensor(
-                shape=(m, n),
-                dtypes=OUT,
-                description="buffer for the result; allocated when left out",
-                optional=True,
             ),
         },
         outputs={"out": Tensor(shape=(m, n), dtypes=OUT, description="(XQ * x_scale) @ (WQ * w_scale).T")},

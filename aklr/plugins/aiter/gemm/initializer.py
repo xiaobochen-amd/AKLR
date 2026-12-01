@@ -72,7 +72,6 @@ class GemmA8W8BlockscaleBpreshuffleInitializer(Initializer):
             "WQ": shuffle(WQ),
             "w_scale": w_scale,
             "dtype": scalars["dtype"],
-            "out": torch.empty(m, n, dtype=dtypes["out"]) if "out" in dtypes else None,
         }
         column_major = x_scale.t().contiguous()
         groups = [inputs | {"x_scale": column_major.view(x_scale.shape)}]  # vLLM: contiguous

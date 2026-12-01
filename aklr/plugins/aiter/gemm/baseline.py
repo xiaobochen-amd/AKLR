@@ -18,11 +18,10 @@ class GemmA8W8BlockscaleBpreshuffleBaseline(Baseline):
         x_scale: torch.Tensor,
         w_scale: torch.Tensor,
         dtype: torch.dtype = torch.bfloat16,
-        out: torch.Tensor | None = None,
     ) -> torch.Tensor:
         from aiter import gemm_a8w8_blockscale_bpreshuffle  # on use: AKLR also loads without aiter
 
-        return gemm_a8w8_blockscale_bpreshuffle(XQ, WQ, x_scale, w_scale, dtype, out)
+        return gemm_a8w8_blockscale_bpreshuffle(XQ, WQ, x_scale, w_scale, dtype)
 
     def metrics(self, inputs: dict[str, Any], ms: float) -> dict[str, float]:
         m, k = inputs["XQ"].shape
