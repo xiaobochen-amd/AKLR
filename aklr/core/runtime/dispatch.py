@@ -31,20 +31,27 @@ _runs: dict[str, Callable[..., Any]] = {}  # kernel id -> its one function, buil
 def select(operator: type[Operator], args: tuple[Any, ...], kwargs: dict[str, Any]) -> Choice | None:
     """The kernel to run this call of the operator with: of those qualified here on a workload containing
     the call, the fastest; None if there is none. It runs and builds nothing. What a call with the same
-    fingerprint was given is given again.
+    fingerprint was given is given again. None while torch.compile traces, so no pick is fixed in what it
+    compiles; and None, not kept, for a call first seen while a CUDA graph is captured on its device, its
+    kernel not yet run and so not compiled.
     """
+    if torch.compiler.is_compiling():
+        return None
     call = operator.definition.bind(args, kwargs)
     key = (operator, operator.fingerprint(call))
     if key not in _chosen:
-        _chosen[key] = _choose(operator, call)
+        device = next(
+            value.device for value in call.values() if isinstance(value, torch.Tensor) and value.is_cuda
+        )
+        with torch.cuda.device(device):
+            if torch.cuda.is_current_stream_capturing():
+                return None
+        _chosen[key] = _choose(operator, call, device)
     return _chosen[key]
 
 
-def _choose(operator: type[Operator], call: dict[str, Any]) -> Choice | None:
+def _choose(operator: type[Operator], call: dict[str, Any], device: torch.device) -> Choice | None:
     """What select gives a call whose fingerprint it has not seen."""
-    device = next(
-        value.device for value in call.values() if isinstance(value, torch.Tensor) and value.is_cuda
-    )
     workload = operator.workload.from_call(operator.name, operator.definition, call)
     if (operator, device) not in _tables:
         _tables[operator, device] = read_table(operator, device)
