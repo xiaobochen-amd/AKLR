@@ -8,8 +8,8 @@ from typing import Any
 from aklr.core.kernel import Kernel, TaskResult, build
 from aklr.core.operator import Operator, Workload
 from aklr.evaluation.parallel import spread
-from aklr.evaluation.runner import find_operator
 from aklr.evaluation.task import Task, by_kernel, call, inputs
+from aklr.plugins import find_operator
 
 
 class CorrectnessTask(Task):

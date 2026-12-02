@@ -1,21 +1,17 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
-import functools
-import importlib
 import json
-import pkgutil
 import random
-from collections.abc import Iterator
 from pathlib import Path
 
 import aklr.plugins
 from aklr.core.kernel import Kernel, Result, Results, TaskResult
 from aklr.core.logger import logger
-from aklr.core.operator import Operator
 from aklr.core.platform.device import arch, machine
 from aklr.core.platform.versions import unmet
 from aklr.evaluation.task import Task
+from aklr.plugins import find_operator
 
 
 def kernel_files(given: list[Path] | None) -> list[Path]:
@@ -100,37 +96,3 @@ def _run(
         if task.required:
             testing = [kernel for kernel in testing if all(result.passed for result in results[kernel.id])]
     return task_results
-
-
-def find_operator(name: str) -> type[Operator]:
-    """The operator of this name (source.name@version), as a kernel file names it."""
-    operators = _operators()
-    if name not in operators:
-        raise ValueError(f"no operator is named {name}")
-    return operators[name]
-
-
-@functools.cache
-def _operators() -> dict[str, type[Operator]]:
-    """Every operator by name. A name must start with its source, and no two may be one."""
-    operators: dict[str, type[Operator]] = {}
-    for source, operator in _defined_operators():
-        if not operator.name.startswith(f"{source}."):
-            raise ValueError(f"{operator} is named {operator.name}, which must start with {source}.")
-        if operator.name in operators:
-            raise ValueError(f"{operator.name} names both {operators[operator.name]} and {operator}")
-        operators[operator.name] = operator
-    return operators
-
-
-def _defined_operators() -> Iterator[tuple[str, type[Operator]]]:
-    """Each operator defined in an operator.py under aklr.plugins, with its source, the engine of its plugin:
-    aklr.plugins.aiter.gemm.operator -> aiter.
-    """
-    for module in pkgutil.walk_packages(aklr.plugins.__path__, "aklr.plugins."):
-        if not module.name.endswith(".operator"):
-            continue
-        source = module.name.split(".")[2]
-        for value in vars(importlib.import_module(module.name)).values():
-            if isinstance(value, type) and issubclass(value, Operator) and value.__module__ == module.name:
-                yield source, value
