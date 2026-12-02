@@ -1,6 +1,9 @@
 {
   "operator": "aiter.gemm_a8w8_blockscale_bpreshuffle@2",
   "description": "GLM-5.3 q_b_proj at TP8 (2048 x 2048) in decode: a program owns a panel of rows and 8 or 16 output columns, splits K over its waves in one batched MFMA, and sums the scaled K partials through LDS",
+  "authors": [
+    "ChengYao-amd"
+  ],
   "arch": "gfx950",
   "workloads": [
     {

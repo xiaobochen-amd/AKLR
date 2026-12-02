@@ -1,6 +1,9 @@
 {
   "operator": "aiter.gemm_a8w8_blockscale_bpreshuffle@2",
   "description": "GLM-5.3 o_proj at TP8 (6144 x 2048) in decode: one wave owns 32 output columns of a block of rows and runs the whole K in scaled MFMAs; a short last block reads its missing rows as 0",
+  "authors": [
+    "ChengYao-amd"
+  ],
   "arch": "gfx950",
   "workloads": [
     {

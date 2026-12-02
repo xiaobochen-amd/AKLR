@@ -18,13 +18,14 @@ LANGUAGES = ("triton", "flydsl", "hip")  # each also the library its kernels mus
 @dataclass(frozen=True, kw_only=True)
 class Kernel:
     """A task and its answer: which operator, which workloads it takes, which GPU architecture it runs on,
-    and the code an agent wrote for it. One JSON file each, impls/<id>.json; its results are kept apart, in
-    results/<id>.results.json.
+    the code an agent wrote for it, and who answers for that code. One JSON file each, impls/<id>.json; its
+    results are kept apart, in results/<id>.results.json.
     """
 
     id: str  # 8 hex digits, the file's name; not in JSON
     operator: str  # source.name@version
     description: str
+    authors: tuple[str, ...]  # GitHub user names, told of what is found wrong with it; none if not known
     arch: str  # such as gfx950
     workloads: tuple[Workload, ...]
     language: str
@@ -39,10 +40,14 @@ class Kernel:
             raise ValueError(f"id {id!r} is not 8 hex digits")
         if data["operator"] != operator.name:
             raise ValueError(f"a kernel of {data['operator']}, not {operator.name}")
+        authors = data["authors"]
+        if not isinstance(authors, list) or not all(isinstance(author, str) for author in authors):
+            raise ValueError(f"authors {authors!r} is not a list of GitHub user names")
         kernel = cls(
             id=id,
             operator=operator.name,
             description=data["description"],
+            authors=tuple(authors),
             arch=data["arch"],
             workloads=tuple(
                 operator.workload.from_json(operator.name, operator.definition, workload)
@@ -80,6 +85,7 @@ class Kernel:
         return {
             "operator": self.operator,
             "description": self.description,
+            "authors": list(self.authors),
             "arch": self.arch,
             "workloads": [workload.to_json() for workload in self.workloads],
             "language": self.language,
