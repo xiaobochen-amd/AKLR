@@ -36,6 +36,7 @@ def evaluate(
     return [
         Results(
             kernel=kernel.id,
+            arch=arch(devices[0]),
             machine=machine(devices[0]),
             seed=seed,
             repeats=repeats,

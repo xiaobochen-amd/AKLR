@@ -29,7 +29,10 @@ def report(results: Results) -> str:
     ]
     names = dict.fromkeys(name for inputs in shown for name in inputs)
     differ = [name for name in names if len({inputs.get(name) for inputs in shown}) > 1]
-    lines = [f"kernel {results.kernel} on {results.machine}, seed {results.seed}, repeats {results.repeats}"]
+    lines = [
+        f"kernel {results.kernel} on {results.arch} ({results.machine}), seed {results.seed},"
+        f" repeats {results.repeats}"
+    ]
     for result, inputs in zip(results.results, shown, strict=True):
         line = [f"{name}={_shown(value)}" for name, value in result.workload.axes.items()]
         line += [f"{name}={inputs[name]}" for name in differ if name in inputs]

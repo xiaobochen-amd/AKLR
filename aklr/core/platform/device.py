@@ -10,5 +10,5 @@ def arch(device: torch.device | int) -> str:
 
 
 def machine(device: torch.device | int) -> str:
-    """The device's name, such as AMD Instinct MI300X, as results name the machine they were measured on."""
-    return torch.cuda.get_device_name(device)
+    """The device's model, such as MI355X, its name less "AMD Instinct ": the machine results were measured on."""
+    return torch.cuda.get_device_name(device).removeprefix("AMD Instinct ")

@@ -11,7 +11,7 @@ import torch
 from aklr.core.kernel import Kernel, Results, qualified, speedup
 from aklr.core.logger import logger
 from aklr.core.operator import Operator, Workload
-from aklr.core.platform.device import arch, machine
+from aklr.core.platform.device import arch
 from aklr.core.platform.versions import unmet
 
 
@@ -27,15 +27,15 @@ class Row:
 def read_table(operator: type[Operator], device: torch.device) -> tuple[Row, ...]:
     """A row per workload the operator's kernels are qualified on, read from impl/ and results/ beside the file
     defining the operator. A kernel counts if it is of this operator (several may share a directory) and for
-    the device's arch, the installed libraries meet its requires and the operator's, and its results were
-    measured on the device's machine, of its code as it is now.
+    the device's arch, the installed libraries meet its requires and the operator's, and its results are of
+    its code as it is now; measured on any machine of the arch.
     """
     missed = unmet(operator.requires)
     if missed:
         logger.info("%s is not used: %s", operator.name, "; ".join(missed))
         return ()
     directory = Path(inspect.getfile(operator)).parent
-    device_arch, device_machine = arch(device), machine(device)
+    device_arch = arch(device)
     rows = []
     for path in sorted((directory / "impl").glob("*.json")):
         data = json.loads(path.read_text())
@@ -53,8 +53,6 @@ def read_table(operator: type[Operator], device: torch.device) -> tuple[Row, ...
         )
         if results is None:
             reasons.append("it has no results")
-        elif results.machine != device_machine:
-            reasons.append(f"its results are of {results.machine}, the device is {device_machine}")
         elif results.hashes.get("kernel") != kernel.code_hash():
             reasons.append("its results are of other code")
         if results is None or reasons:

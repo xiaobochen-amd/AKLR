@@ -70,12 +70,14 @@ class Result:
 @dataclass(frozen=True, kw_only=True)
 class Results:
     """A kernel's results file, results/<id>.results.json, which evaluation writes and the runtime reads:
-    the machine they were measured on, the seed and the groups of inputs drawn from it per workload, the
-    hashes telling whether they still hold (the trace files' by path), and a result per workload.
+    the arch and machine they were measured on (the runtime goes by the arch alone), the seed and the groups
+    of inputs drawn from it per workload, the hashes telling whether they still hold (the trace files' by
+    path), and a result per workload.
     """
 
     kernel: str  # the kernel's id
-    machine: str
+    arch: str  # such as gfx950
+    machine: str  # such as MI355X
     seed: int
     repeats: int
     hashes: dict[str, Any]  # kernel, template, stack, and traces: {path: hash}
@@ -85,6 +87,7 @@ class Results:
     def from_json(cls, operator: type[Operator], data: dict[str, Any]) -> "Results":
         return cls(
             kernel=data["kernel"],
+            arch=data["arch"],
             machine=data["machine"],
             seed=data["seed"],
             repeats=data["repeats"],
@@ -95,6 +98,7 @@ class Results:
     def to_json(self) -> dict[str, Any]:
         return {
             "kernel": self.kernel,
+            "arch": self.arch,
             "machine": self.machine,
             "seed": self.seed,
             "repeats": self.repeats,
