@@ -6,9 +6,15 @@ from typing import Any
 import torch
 
 from aklr.core.operator import Axis, Definition, Operator, Scalar, Tensor
-from aklr.plugins.aiter.gemm.baseline import GemmA8W8BlockscaleBpreshuffleBaseline
-from aklr.plugins.aiter.gemm.initializer import GemmA8W8BlockscaleBpreshuffleInitializer
-from aklr.plugins.aiter.gemm.reference import GemmA8W8BlockscaleBpreshuffleReference
+from aklr.plugins.aiter.gemm.baseline import GemmA8W8BlockscaleBaseline, GemmA8W8BlockscaleBpreshuffleBaseline
+from aklr.plugins.aiter.gemm.initializer import (
+    GemmA8W8BlockscaleBpreshuffleInitializer,
+    GemmA8W8BlockscaleInitializer,
+)
+from aklr.plugins.aiter.gemm.reference import (
+    GemmA8W8BlockscaleBpreshuffleReference,
+    GemmA8W8BlockscaleReference,
+)
 
 FP8 = (torch.float8_e4m3fn, torch.float8_e4m3fnuz)
 SCALE = (torch.float32, torch.float8_e8m0fnu)
@@ -69,5 +75,65 @@ class GemmA8W8BlockscaleBpreshuffle(Operator):
 
     @classmethod
     def infer_outputs(cls, inputs: dict[str, Any]) -> dict[str, torch.Tensor]:
-        XQ, WQ = inputs["XQ"], inputs["WQ"]
-        return {"out": torch.empty(XQ.shape[0], WQ.shape[0], dtype=inputs["dtype"], device="meta")}
+        return _out(inputs)
+
+
+class GemmA8W8Blockscale(Operator):
+    name = "aiter.gemm_a8w8_blockscale@1"
+    requires = {"aiter": "==0.1.30"}
+    definition = Definition(
+        description=(
+            "out = (XQ * x_scale) @ (WQ * w_scale).T, a scale per 1 x 128 block of XQ and per"
+            " 128 x 128 block of WQ; WQ as it is, row-major"
+        ),
+        inputs={
+            "XQ": Tensor(shape=(m, k), dtypes=FP8, description="activations"),
+            "WQ": Tensor(shape=(n, k), dtypes=FP8, description="weights"),
+            "x_scale": Tensor(
+                shape=(m, k_blocks),
+                dtypes=(torch.float32,),
+                description="scale per 1 x 128 block of XQ, row-major: vLLM passes a contiguous tensor",
+            ),
+            "w_scale": Tensor(
+                shape=(n_blocks, k_blocks),
+                dtypes=(torch.float32,),
+                description="scale per 128 x 128 block of WQ",
+            ),
+            "dtype": Scalar(
+                type=torch.dtype,
+                values=OUT,
+                description="dtype of out",
+                optional=True,
+                default=torch.bfloat16,
+            ),
+            "isBpreshuffled": Scalar(
+                type=bool,
+                values=(False,),
+                description="WQ shuffled, which aiter runs its asm kernel on; not taken here",
+                optional=True,
+                default=False,
+            ),
+            "split_k": Scalar(
+                type=int,
+                description="how many parts aiter splits k into; None with fp32 scales, which aiter asserts",
+                optional=True,
+                default=None,
+            ),
+        },
+        outputs={"out": Tensor(shape=(m, n), dtypes=OUT, description="(XQ * x_scale) @ (WQ * w_scale).T")},
+    )
+
+    reference = GemmA8W8BlockscaleReference
+    baseline = GemmA8W8BlockscaleBaseline
+    initializer = GemmA8W8BlockscaleInitializer
+
+    @classmethod
+    def infer_outputs(cls, inputs: dict[str, Any]) -> dict[str, torch.Tensor]:
+        return _out(inputs)
+
+
+def _out(inputs: dict[str, Any]) -> dict[str, torch.Tensor]:
+    """out of either gemm, on the meta device: XQ's rows by WQ's, in dtype."""
+    return {
+        "out": torch.empty(inputs["XQ"].shape[0], inputs["WQ"].shape[0], dtype=inputs["dtype"], device="meta")
+    }

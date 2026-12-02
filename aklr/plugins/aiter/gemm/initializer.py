@@ -42,38 +42,16 @@ def quantize(
 
 
 class GemmA8W8BlockscaleBpreshuffleInitializer(Initializer):
-    """Inputs as the engines make them: activations N(0, 1) and weights N(0, 0.02), each block spread
-    in magnitude, quantized with a scale per 1 x 128 and per 128 x 128 block, the weights shuffled.
-    x_scale's bytes are column-major either way; fp32 ones come in two groups that differ only in
-    their strides: sglang passes a column-major view, vLLM a contiguous tensor. e8m0 ones are
-    contiguous only, as aiter wants. A workload fixed in full is made at its sizes; one with ranges, at
-    each point of its trace, a file beside this one listing the sizes of the axes written as ranges,
-    such as [{"m": 17}, {"m": 25}].
+    """Inputs as the engines make them (_quantized), the weights shuffled. x_scale's bytes are column-major
+    either way; fp32 ones come in two groups that differ only in their strides: sglang passes a column-major
+    view, vLLM a contiguous tensor. e8m0 ones are contiguous only, as aiter wants.
     """
 
     def generate(self, workload: Workload, seed: int) -> list[dict[str, Any]]:
-        dtypes = {  # of the tensors passed
-            name: value.dtype
-            for name, value in workload.inputs.items()
-            if isinstance(value, TensorValue) and value.dtype is not None
-        }
-        scalars = {
-            name: value.value for name, value in workload.inputs.items() if isinstance(value, ScalarValue)
-        }
-        generator = torch.Generator(device=torch.get_default_device()).manual_seed(seed)
         groups = []
-        for sizes in _sizes(workload):
-            m, n, k = sizes["m"], sizes["n"], sizes["k"]
-            x = spread(torch.randn(m, k, generator=generator), 1, generator)
-            w = spread(torch.randn(n, k, generator=generator) * 0.02, 128, generator)
-            XQ, x_scale = quantize(x, 1, dtypes["XQ"], dtypes["x_scale"])
-            WQ, w_scale = quantize(w, 128, dtypes["WQ"], dtypes["w_scale"])
-            inputs = {
-                "XQ": XQ,
-                "WQ": shuffle(WQ),
-                "w_scale": w_scale,
-                "dtype": scalars["dtype"],
-            }
+        for inputs in _quantized(workload, seed):
+            x_scale = inputs["x_scale"]
+            inputs["WQ"] = shuffle(inputs["WQ"])
             column_major = x_scale.t().contiguous()
             groups.append(inputs | {"x_scale": column_major.view(x_scale.shape)})  # vLLM: contiguous
             if x_scale.dtype == torch.float32:
@@ -81,9 +59,40 @@ class GemmA8W8BlockscaleBpreshuffleInitializer(Initializer):
         return groups
 
 
+class GemmA8W8BlockscaleInitializer(Initializer):
+    """Inputs as vLLM makes them (_quantized): the weights as they are, x_scale contiguous."""
+
+    def generate(self, workload: Workload, seed: int) -> list[dict[str, Any]]:
+        return _quantized(workload, seed)
+
+
+def _quantized(workload: Workload, seed: int) -> list[dict[str, Any]]:
+    """Every input of the workload at each point it is made at (_sizes): activations N(0, 1) and weights
+    N(0, 0.02), each block spread in magnitude, quantized with a scale per 1 x 128 and per 128 x 128 block,
+    the scales row-major; the scalars as the workload has them.
+    """
+    dtypes = {  # of the tensors passed
+        name: value.dtype
+        for name, value in workload.inputs.items()
+        if isinstance(value, TensorValue) and value.dtype is not None
+    }
+    scalars = {name: value.value for name, value in workload.inputs.items() if isinstance(value, ScalarValue)}
+    generator = torch.Generator(device=torch.get_default_device()).manual_seed(seed)
+    groups = []
+    for sizes in _sizes(workload):
+        m, n, k = sizes["m"], sizes["n"], sizes["k"]
+        x = spread(torch.randn(m, k, generator=generator), 1, generator)
+        w = spread(torch.randn(n, k, generator=generator) * 0.02, 128, generator)
+        XQ, x_scale = quantize(x, 1, dtypes["XQ"], dtypes["x_scale"])
+        WQ, w_scale = quantize(w, 128, dtypes["WQ"], dtypes["w_scale"])
+        groups.append({"XQ": XQ, "WQ": WQ, "x_scale": x_scale, "w_scale": w_scale} | scalars)
+    return groups
+
+
 def _sizes(workload: Workload) -> list[dict[str, int]]:
     """The sizes of the axes at each point the workload is made at: its own if fixed in full, else the fixed
-    ones with each point of its trace.
+    ones with each point of its trace, a file beside this one giving the sizes of the axes written as ranges,
+    such as [{"m": 17}, {"m": 25}].
     """
     fixed = {name: value.size for name, value in workload.axes.items() if isinstance(value, FixedValue)}
     if workload.trace is None:
