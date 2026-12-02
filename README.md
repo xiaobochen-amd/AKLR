@@ -1,3 +1,21 @@
+# 用法
+
+```bash
+git clone https://github.com/AMD-AGI/AKLR.git
+cd AKLR
+pip3 install -e .
+```
+
+装好以后，sglang、vLLM 原来怎么启动，现在还怎么启动，AKLR 会自动接上。
+
+现在要先手动装 aiter 0.1.30：AKLR 通过 aiter 的插件接口接管 aiter 的算子，这个接口 0.1.30 才有，sglang、vLLM 镜像里带的 aiter 还更旧。
+
+```bash
+pip3 install git+https://github.com/ROCm/aiter.git@v0.1.30
+```
+
+设了 sglang、vLLM 的插件白名单（`SGLANG_PLUGINS`、`VLLM_PLUGINS`）的，要把 `aklr` 加进去。
+
 # 重点模型
 
 | 模型 | HF 名字 |
