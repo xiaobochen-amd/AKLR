@@ -88,10 +88,10 @@ def _signature(definition: Definition) -> inspect.Signature:
 
 def select(operator: type[Operator], args: tuple[Any, ...], kwargs: Mapping[str, Any]) -> Choice | None:
     """The kernel to run this call of the operator with: of those qualified here on a workload containing
-    the call, the fastest; None if there is none. It runs and builds nothing. What a call with the same
-    fingerprint was given is given again. None while torch.compile traces, so no pick is fixed in what it
-    compiles; and None, not kept, for a call first seen while a CUDA graph is captured on its device, its
-    kernel not yet run and so not compiled.
+    the call, the fastest, a workload fixed in full before one with ranges; None if there is none. It runs
+    and builds nothing. What a call with the same fingerprint was given is given again. None while
+    torch.compile traces, so no pick is fixed in what it compiles; and None, not kept, for a call first seen
+    while a CUDA graph is captured on its device, its kernel not yet run and so not compiled.
     """
     if torch.compiler.is_compiling():
         return None
@@ -112,6 +112,8 @@ def _choose(operator: type[Operator], call: dict[str, Any], device: torch.device
     if (operator, device) not in _tables:
         _tables[operator, device] = read_table(operator, device)
     rows = [row for row in _tables[operator, device] if row.workload.contains(workload)]
+    # a workload fixed in full first: its speedup was measured at this very call, a range's is an average
+    rows = [row for row in rows if row.workload.is_fixed()] or rows
     if not rows:
         return None
     kernel = max(rows, key=lambda row: row.speedup).kernel

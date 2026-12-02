@@ -182,6 +182,104 @@
           "scalar": "bfloat16"
         }
       }
+    },
+    {
+      "operator": "aiter.gemm_a8w8_blockscale_bpreshuffle@2",
+      "axes": {
+        "m": {
+          "range": [
+            1,
+            16
+          ]
+        },
+        "n": {
+          "fixed": 2048
+        },
+        "k": {
+          "fixed": 2048
+        },
+        "n_blocks": {
+          "fixed": 16
+        },
+        "k_blocks": {
+          "fixed": 16
+        }
+      },
+      "inputs": {
+        "XQ": {
+          "tensor": {
+            "dtype": "float8_e4m3fn"
+          }
+        },
+        "WQ": {
+          "tensor": {
+            "dtype": "float8_e4m3fn"
+          }
+        },
+        "x_scale": {
+          "tensor": {
+            "dtype": "float32"
+          }
+        },
+        "w_scale": {
+          "tensor": {
+            "dtype": "float32"
+          }
+        },
+        "dtype": {
+          "scalar": "bfloat16"
+        }
+      },
+      "trace": "traces/m_1_16.json"
+    },
+    {
+      "operator": "aiter.gemm_a8w8_blockscale_bpreshuffle@2",
+      "axes": {
+        "m": {
+          "range": [
+            17,
+            32
+          ]
+        },
+        "n": {
+          "fixed": 2048
+        },
+        "k": {
+          "fixed": 2048
+        },
+        "n_blocks": {
+          "fixed": 16
+        },
+        "k_blocks": {
+          "fixed": 16
+        }
+      },
+      "inputs": {
+        "XQ": {
+          "tensor": {
+            "dtype": "float8_e4m3fn"
+          }
+        },
+        "WQ": {
+          "tensor": {
+            "dtype": "float8_e4m3fn"
+          }
+        },
+        "x_scale": {
+          "tensor": {
+            "dtype": "float32"
+          }
+        },
+        "w_scale": {
+          "tensor": {
+            "dtype": "float32"
+          }
+        },
+        "dtype": {
+          "scalar": "bfloat16"
+        }
+      },
+      "trace": "traces/m_17_32.json"
     }
   ],
   "language": "triton",

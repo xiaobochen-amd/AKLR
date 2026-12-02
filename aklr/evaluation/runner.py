@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
+import hashlib
+import inspect
 import json
 import random
 from pathlib import Path
@@ -30,6 +32,7 @@ def evaluate(
     repeats seeds are drawn from seed, each making a group of inputs or more per workload.
     """
     kernels = _testable_kernels(paths, devices[0])
+    traces = {kernel.id: _trace_hashes(kernel) for kernel in kernels}  # first: a missing trace fails here
     draw = random.Random(seed)
     seeds = [draw.randrange(2**63) for _ in range(repeats)]
     task_results = _run(tasks, kernels, devices, seeds)
@@ -40,7 +43,7 @@ def evaluate(
             machine=machine(devices[0]),
             seed=seed,
             repeats=repeats,
-            hashes={"kernel": kernel.code_hash()},
+            hashes={"kernel": kernel.code_hash(), "traces": traces[kernel.id]},
             results=tuple(
                 Result(workload=workload, tasks=tuple(workload_results))
                 for workload, workload_results in zip(kernel.workloads, task_results[kernel.id], strict=True)
@@ -75,6 +78,15 @@ def _testable_kernels(paths: list[Path], device: int) -> list[Kernel]:
 def _read_kernel(path: Path) -> Kernel:
     data = json.loads(path.read_text())
     return Kernel.from_json(path.stem, find_operator(data["operator"]), data)
+
+
+def _trace_hashes(kernel: Kernel) -> dict[str, str]:
+    """sha256 of each trace file the kernel's workloads name, by its path in the operator's directory: a trace
+    changed, the workloads tested at it are to be tested again. The runtime does not look at them.
+    """
+    directory = Path(inspect.getfile(find_operator(kernel.operator))).parent
+    traces = sorted({workload.trace for workload in kernel.workloads if workload.trace is not None})
+    return {trace: hashlib.sha256((directory / trace).read_bytes()).hexdigest() for trace in traces}
 
 
 def _run(

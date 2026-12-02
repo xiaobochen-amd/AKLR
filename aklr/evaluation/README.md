@@ -20,7 +20,7 @@ python -m aklr evaluate \
 | `--kernels` | kernel 文件，或目录（测目录下所有 `*.json`）；不写就测 `aklr/plugins` 下所有算子的 `impls/*.json` |
 | `--devices` | 用哪几张卡，默认全部 |
 | `--seed` | 种子，默认 0 |
-| `--repeats` | 每条 workload 造几组输入，默认 1，CI 用 3 |
+| `--repeats` | 几个种子，默认 1，CI 用 3。每个种子给每条 workload 造一组或几组输入；有范围的 workload，trace 上每个点各造一组 |
 | `--out` | 结果文件和报告写到哪 |
 
 ## task
@@ -52,7 +52,7 @@ python -m aklr evaluate \
 
 ## 代码
 
-- `runner.py`：去掉架构、版本对不上的 kernel，按顺序跑 task，去掉没通过的 kernel，写出结果和报告；按名字找算子（扫 `aklr/plugins` 下的 `operator.py`）。
+- `runner.py`：去掉架构、版本对不上的 kernel，算 trace 文件的哈希，按顺序跑 task，去掉没通过的 kernel，写出结果和报告。算子按名字找（`aklr/plugins/__init__.py` 的 `find_operator`）。
 - `task.py`：task 的基类：拿到要测的 kernel、卡、种子，交出每条 workload 的结果。
 - `tasks/`：每个 task 一个文件。
 - `parallel.py`：把任务分到各张卡上，每个任务一个新进程；报错或进程退出都记为失败。现在只支持单卡。
@@ -61,7 +61,7 @@ python -m aklr evaluate \
 ## 输出
 
 - 报告：每条 workload 过没过、快多少、没通过的原因。
-- 结果文件：每个 kernel 一个，编号和 kernel 文件相同：`impls/3f9a2c1b.json` 的结果是 `results/3f9a2c1b.results.json`。运行时读它；只有 CI 能写，PR 不能改。
+- 结果文件：每个 kernel 一个，编号和 kernel 文件相同：`impls/3f9a2c1b.json` 的结果是 `results/3f9a2c1b.results.json`。运行时读它；只有 CI 能写，PR 不能改。里面记着 kernel 代码和 trace 文件的哈希：代码变了，运行时不用这份结果；trace 变了，要重测。
 
 ## 合格
 

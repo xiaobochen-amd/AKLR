@@ -4,7 +4,13 @@
   "machine": "MI355X",
   "seed": 0,
   "repeats": 3,
-  "hashes": {"kernel": "b7fe78635485733fcd36760a593b42259bd0151803f5b9f6f913929a8c683489"},
+  "hashes": {
+    "kernel": "b7fe78635485733fcd36760a593b42259bd0151803f5b9f6f913929a8c683489",
+    "traces": {
+      "traces/m_17_32.json": "97a324c57bcdc09c55a598042e813eabb6cd2fe9e3020fb89715faa4df070b85",
+      "traces/m_1_16.json": "580db34f6ff9be254aa12a584ce498cdc77f198f644f5452d1f7e37962e2a727"
+    }
+  },
   "results": [
     {
       "workload": {
@@ -26,7 +32,7 @@
       },
       "tasks": [
         {"task": "correctness", "passed": true, "baseline_passed": true, "metrics": {}},
-        {"task": "performance", "passed": null, "metrics": {"kernel_ms": 0.00362, "baseline_ms": 0.006731}}
+        {"task": "performance", "passed": null, "metrics": {"kernel_ms": 0.003649, "baseline_ms": 0.006738}}
       ]
     },
     {
@@ -49,7 +55,7 @@
       },
       "tasks": [
         {"task": "correctness", "passed": true, "baseline_passed": true, "metrics": {}},
-        {"task": "performance", "passed": null, "metrics": {"kernel_ms": 0.003777, "baseline_ms": 0.006741}}
+        {"task": "performance", "passed": null, "metrics": {"kernel_ms": 0.003888, "baseline_ms": 0.006749}}
       ]
     },
     {
@@ -72,7 +78,7 @@
       },
       "tasks": [
         {"task": "correctness", "passed": true, "baseline_passed": true, "metrics": {}},
-        {"task": "performance", "passed": null, "metrics": {"kernel_ms": 0.003875, "baseline_ms": 0.006755}}
+        {"task": "performance", "passed": null, "metrics": {"kernel_ms": 0.004024, "baseline_ms": 0.006768}}
       ]
     },
     {
@@ -95,7 +101,55 @@
       },
       "tasks": [
         {"task": "correctness", "passed": true, "baseline_passed": true, "metrics": {}},
-        {"task": "performance", "passed": null, "metrics": {"kernel_ms": 0.003947, "baseline_ms": 0.006774}}
+        {"task": "performance", "passed": null, "metrics": {"kernel_ms": 0.003995, "baseline_ms": 0.006779}}
+      ]
+    },
+    {
+      "workload": {
+        "operator": "aiter.gemm_a8w8_blockscale_bpreshuffle@2",
+        "axes": {
+          "m": {"range": [1, 16]},
+          "n": {"fixed": 6144},
+          "k": {"fixed": 2048},
+          "n_blocks": {"fixed": 48},
+          "k_blocks": {"fixed": 16}
+        },
+        "inputs": {
+          "XQ": {"tensor": {"dtype": "float8_e4m3fn"}},
+          "WQ": {"tensor": {"dtype": "float8_e4m3fn"}},
+          "x_scale": {"tensor": {"dtype": "float32"}},
+          "w_scale": {"tensor": {"dtype": "float32"}},
+          "dtype": {"scalar": "bfloat16"}
+        },
+        "trace": "traces/m_1_16.json"
+      },
+      "tasks": [
+        {"task": "correctness", "passed": true, "baseline_passed": true, "metrics": {}},
+        {"task": "performance", "passed": null, "metrics": {"kernel_ms": 0.004456, "baseline_ms": 0.006775}}
+      ]
+    },
+    {
+      "workload": {
+        "operator": "aiter.gemm_a8w8_blockscale_bpreshuffle@2",
+        "axes": {
+          "m": {"range": [17, 32]},
+          "n": {"fixed": 6144},
+          "k": {"fixed": 2048},
+          "n_blocks": {"fixed": 48},
+          "k_blocks": {"fixed": 16}
+        },
+        "inputs": {
+          "XQ": {"tensor": {"dtype": "float8_e4m3fn"}},
+          "WQ": {"tensor": {"dtype": "float8_e4m3fn"}},
+          "x_scale": {"tensor": {"dtype": "float32"}},
+          "w_scale": {"tensor": {"dtype": "float32"}},
+          "dtype": {"scalar": "bfloat16"}
+        },
+        "trace": "traces/m_17_32.json"
+      },
+      "tasks": [
+        {"task": "correctness", "passed": true, "baseline_passed": true, "metrics": {}},
+        {"task": "performance", "passed": null, "metrics": {"kernel_ms": 0.005942, "baseline_ms": 0.006948}}
       ]
     }
   ]

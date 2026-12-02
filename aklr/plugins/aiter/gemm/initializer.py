@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
+import json
+from pathlib import Path
 from typing import Any
 
 import torch
 
-from aklr.core.operator import FixedValue, Initializer, ScalarValue, TensorValue, Workload
+from aklr.core.operator import FixedValue, Initializer, RangeValue, ScalarValue, TensorValue, Workload
 
 
 def shuffle(w: torch.Tensor) -> torch.Tensor:
@@ -44,15 +46,12 @@ class GemmA8W8BlockscaleBpreshuffleInitializer(Initializer):
     in magnitude, quantized with a scale per 1 x 128 and per 128 x 128 block, the weights shuffled.
     x_scale's bytes are column-major either way; fp32 ones come in two groups that differ only in
     their strides: sglang passes a column-major view, vLLM a contiguous tensor. e8m0 ones are
-    contiguous only, as aiter wants. Only a workload fixed in full, for now.
+    contiguous only, as aiter wants. A workload fixed in full is made at its sizes; one with ranges, at
+    each point of its trace, a file beside this one listing the sizes of the axes written as ranges,
+    such as [{"m": 17}, {"m": 25}].
     """
 
     def generate(self, workload: Workload, seed: int) -> list[dict[str, Any]]:
-        if workload.trace is not None or not workload.is_fixed():
-            raise NotImplementedError(
-                f"{type(self).__name__} makes only a workload fixed in full without a trace, for now"
-            )
-        sizes = {name: value.size for name, value in workload.axes.items() if isinstance(value, FixedValue)}
         dtypes = {  # of the tensors passed
             name: value.dtype
             for name, value in workload.inputs.items()
@@ -61,20 +60,41 @@ class GemmA8W8BlockscaleBpreshuffleInitializer(Initializer):
         scalars = {
             name: value.value for name, value in workload.inputs.items() if isinstance(value, ScalarValue)
         }
-        m, n, k = sizes["m"], sizes["n"], sizes["k"]
         generator = torch.Generator(device=torch.get_default_device()).manual_seed(seed)
-        x = spread(torch.randn(m, k, generator=generator), 1, generator)
-        w = spread(torch.randn(n, k, generator=generator) * 0.02, 128, generator)
-        XQ, x_scale = quantize(x, 1, dtypes["XQ"], dtypes["x_scale"])
-        WQ, w_scale = quantize(w, 128, dtypes["WQ"], dtypes["w_scale"])
-        inputs = {
-            "XQ": XQ,
-            "WQ": shuffle(WQ),
-            "w_scale": w_scale,
-            "dtype": scalars["dtype"],
-        }
-        column_major = x_scale.t().contiguous()
-        groups = [inputs | {"x_scale": column_major.view(x_scale.shape)}]  # vLLM: contiguous
-        if x_scale.dtype == torch.float32:
-            groups.append(inputs | {"x_scale": column_major.t()})  # sglang: a column-major view
+        groups = []
+        for sizes in _sizes(workload):
+            m, n, k = sizes["m"], sizes["n"], sizes["k"]
+            x = spread(torch.randn(m, k, generator=generator), 1, generator)
+            w = spread(torch.randn(n, k, generator=generator) * 0.02, 128, generator)
+            XQ, x_scale = quantize(x, 1, dtypes["XQ"], dtypes["x_scale"])
+            WQ, w_scale = quantize(w, 128, dtypes["WQ"], dtypes["w_scale"])
+            inputs = {
+                "XQ": XQ,
+                "WQ": shuffle(WQ),
+                "w_scale": w_scale,
+                "dtype": scalars["dtype"],
+            }
+            column_major = x_scale.t().contiguous()
+            groups.append(inputs | {"x_scale": column_major.view(x_scale.shape)})  # vLLM: contiguous
+            if x_scale.dtype == torch.float32:
+                groups.append(inputs | {"x_scale": column_major.t()})  # sglang: a column-major view
         return groups
+
+
+def _sizes(workload: Workload) -> list[dict[str, int]]:
+    """The sizes of the axes at each point the workload is made at: its own if fixed in full, else the fixed
+    ones with each point of its trace.
+    """
+    fixed = {name: value.size for name, value in workload.axes.items() if isinstance(value, FixedValue)}
+    if workload.trace is None:
+        if not workload.is_fixed():
+            raise ValueError("a workload not fixed in full needs a trace")
+        return [fixed]
+    ranges = {name for name, value in workload.axes.items() if isinstance(value, RangeValue)}
+    points = json.loads((Path(__file__).parent / workload.trace).read_text())
+    for point in points:
+        if set(point) != ranges:
+            raise ValueError(
+                f"{workload.trace}: {point} names {sorted(point)}, not the ranges' axes {sorted(ranges)}"
+            )
+    return [fixed | point for point in points]
