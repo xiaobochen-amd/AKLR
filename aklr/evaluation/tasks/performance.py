@@ -18,7 +18,9 @@ PROFILES = 5  # of the kernel and of the baseline, in turn, on each group of inp
 class PerformanceTask(Task):
     """How long the kernel and the baseline take: on each group of inputs each timed PROFILES times, in turn,
     the median kept; over the groups, the geometric mean, whose ratio is the geometric mean of the groups'
-    speedups. Each kernel on a device of its own. Only measured; qualified judges it.
+    speedups. Each kernel on a device of its own. Only measured; qualified judges it. A baseline that raises
+    leaves its workload unmeasured, the reason written, and so not qualified; the kernel's other workloads are
+    timed all the same.
     """
 
     name = "performance"
@@ -39,13 +41,14 @@ def _time_workload(
     baseline = operator.baseline()
     kernel_ms, baseline_ms = [], []
     for group in inputs(operator, workload, seeds):
-        kernel_times, baseline_times = zip(
-            *(
-                (baseline.profile(function, group).ms, baseline.profile(baseline.run, group).ms)
-                for _ in range(PROFILES)
-            ),
-            strict=True,
-        )
+        kernel_times, baseline_times = [], []
+        for _ in range(PROFILES):
+            kernel_times.append(baseline.profile(function, group).ms)
+            try:
+                baseline_times.append(baseline.profile(baseline.run, group).ms)
+            except Exception as e:  # noqa: BLE001 - the engine's own code fails: no speed to beat on this workload
+                reason = f"the baseline raised {type(e).__name__}: {e}"
+                return TaskResult(task=PerformanceTask.name, passed=None, metrics={}, reason=reason)
         kernel_ms.append(median(kernel_times))
         baseline_ms.append(median(baseline_times))
     return TaskResult(

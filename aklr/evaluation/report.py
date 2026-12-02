@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from aklr.core.kernel import Results, qualified, speedup
+from aklr.core.kernel import Results, TaskResult, qualified, speedup
 from aklr.core.operator import FixedValue, RangeValue, TensorValue, Value
 
 VERDICTS = {True: "pass", False: "FAIL", None: "measured"}
@@ -36,7 +36,7 @@ def report(results: Results) -> str:
     for result, inputs in zip(results.results, shown, strict=True):
         line = [f"{name}={_shown(value)}" for name, value in result.workload.axes.items()]
         line += [f"{name}={inputs[name]}" for name in differ if name in inputs]
-        line += [f"{task.task} {VERDICTS[task.passed]}" for task in result.tasks]
+        line += [f"{task.task} {_verdict(task)}" for task in result.tasks]
         times = speedup(result)
         if times is not None:
             line.append(f"{times:.2f}x")
@@ -49,6 +49,11 @@ def report(results: Results) -> str:
             if task.baseline_passed is False
         ]
     return "\n".join(lines)
+
+
+def _verdict(task: TaskResult) -> str:
+    """pass or FAIL; for a task that only measures, measured, or not measured where it has nothing."""
+    return "not measured" if task.passed is None and not task.metrics else VERDICTS[task.passed]
 
 
 def _shown(value: Value) -> str:

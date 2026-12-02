@@ -110,7 +110,7 @@ class Results:
 def speedup(result: Result) -> float | None:
     """How many times as fast as the baseline the kernel is on this workload; None if not measured."""
     performance = result.task("performance")
-    if performance is None:
+    if performance is None or not performance.metrics:  # not run, or nothing measured
         return None
     return performance.metrics["baseline_ms"] / performance.metrics["kernel_ms"]
 
