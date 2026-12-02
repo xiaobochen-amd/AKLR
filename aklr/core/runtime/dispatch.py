@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
+import inspect
+import re
+import types
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -8,7 +11,7 @@ from typing import Any
 import torch
 
 from aklr.core.kernel import Kernel, build
-from aklr.core.operator import Operator
+from aklr.core.operator import Definition, Operator, Tensor
 from aklr.core.runtime.table import Row, read_table
 
 
@@ -28,6 +31,61 @@ _chosen: dict[tuple[type[Operator], tuple[Any, ...]], Choice | None] = {}  # by 
 _runs: dict[str, Callable[..., Any]] = {}  # kernel id -> its one function, built on its first call
 
 
+def api(operator: type[Operator], fallback: Callable[..., Any]) -> Callable[..., Any]:
+    """The operator's function, called as the engine's is: the kernel select picks, else fallback. While
+    torch.compile traces, it is a torch custom op, aklr::<the operator's name>, which the compiler does not
+    trace into, so the pick is made at each call, not fixed in what it compiles; the compiler learns the
+    outputs from infer_outputs. Otherwise it is the plain function: the custom op would cost a call 14 us.
+    """
+    definition = operator.definition
+    if definition.inputs.keys() & definition.outputs.keys():
+        raise NotImplementedError(
+            f"{operator.name} returns an input it writes into, which a custom op may not"
+        )
+
+    def plain(*args: Any, **kwargs: Any) -> Any:
+        choice = select(operator, args, kwargs)
+        return (fallback if choice is None else choice.run)(*args, **kwargs)
+
+    plain.__signature__ = _signature(definition)  # type: ignore[attr-defined]
+    name = re.sub(r"\W", "_", operator.name)  # aiter.gemm@2 -> aiter_gemm_2
+    custom_op = torch.library.custom_op(f"aklr::{name}", plain, mutates_args=())
+
+    @custom_op.register_fake
+    def fake(*args: Any, **kwargs: Any) -> Any:
+        call = definition.bind(args, kwargs)
+        device = _device(call)
+        outputs = [
+            torch.empty(out.shape, dtype=out.dtype, device=device)
+            for out in operator.infer_outputs(call).values()
+        ]
+        return outputs[0] if len(outputs) == 1 else tuple(outputs)
+
+    def function(*args: Any, **kwargs: Any) -> Any:
+        return (custom_op if torch.compiler.is_compiling() else plain)(*args, **kwargs)
+
+    return function
+
+
+def _signature(definition: Definition) -> inspect.Signature:
+    """The function's parameters as definition has them, typed for torch to read the custom op's schema off."""
+    parameters = []
+    for name, arg in definition.inputs.items():
+        kind = torch.Tensor if isinstance(arg, Tensor) else arg.type
+        default = None if isinstance(arg, Tensor) else arg.default
+        parameters.append(
+            inspect.Parameter(
+                name,
+                inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                annotation=kind | None if arg.optional and default is None else kind,
+                default=default if arg.optional else inspect.Parameter.empty,
+            )
+        )
+    count = len(definition.outputs)
+    returns = torch.Tensor if count == 1 else types.GenericAlias(tuple, (torch.Tensor,) * count)
+    return inspect.Signature(parameters, return_annotation=returns)
+
+
 def select(operator: type[Operator], args: tuple[Any, ...], kwargs: dict[str, Any]) -> Choice | None:
     """The kernel to run this call of the operator with: of those qualified here on a workload containing
     the call, the fastest; None if there is none. It runs and builds nothing. What a call with the same
@@ -40,9 +98,7 @@ def select(operator: type[Operator], args: tuple[Any, ...], kwargs: dict[str, An
     call = operator.definition.bind(args, kwargs)
     key = (operator, operator.fingerprint(call))
     if key not in _chosen:
-        device = next(
-            value.device for value in call.values() if isinstance(value, torch.Tensor) and value.is_cuda
-        )
+        device = _device(call)
         with torch.cuda.device(device):
             if torch.cuda.is_current_stream_capturing():
                 return None
@@ -62,6 +118,11 @@ def _choose(operator: type[Operator], call: dict[str, Any], device: torch.device
     if kernel.id not in _runs:
         _runs[kernel.id] = _built_on_first_call(kernel)
     return Choice(kernel=kernel, run=_runs[kernel.id])
+
+
+def _device(call: dict[str, Any]) -> torch.device:
+    """The device of the call's first tensor on a GPU."""
+    return next(value.device for value in call.values() if isinstance(value, torch.Tensor) and value.is_cuda)
 
 
 def _built_on_first_call(kernel: Kernel) -> Callable[..., Any]:
