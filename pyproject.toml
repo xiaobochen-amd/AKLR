@@ -23,9 +23,16 @@ dependencies = [
     "pydantic>=2.12",
 ]
 
-# aiter finds AKLR's provider so; it serves nothing until a framework enables it in the process
+# plugin entry points: aiter finds AKLR's provider here; sglang and vLLM call AKLR's register in each of
+# their processes, which enables the provider
 [project.entry-points."aiter.plugins"]
 aklr = "aklr.plugins.aiter.provider:Provider"
+
+[project.entry-points."sglang.srt.plugins"]
+aklr = "aklr.plugins.sglang:register"
+
+[project.entry-points."vllm.general_plugins"]
+aklr = "aklr.plugins.vllm:register"
 
 [tool.setuptools.packages.find]
 include = ["aklr", "aklr.*"]

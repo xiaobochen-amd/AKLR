@@ -29,7 +29,7 @@ class Provider:
     def __init__(self) -> None:
         on = switched_on("AKLR_PLUGIN") and switched_on("AKLR_PLUGIN_AITER")
         self.operators = {
-            _function(operator.name): operator
+            _function_and_version(operator.name): operator
             for operator in (all_operators().values() if on else ())
             if operator.name.startswith("aiter.") and not unmet(operator.requires)
         }
@@ -54,7 +54,7 @@ class Provider:
         return self._candidates[kernel.id]
 
 
-def _function(name: str) -> tuple[str, int]:
+def _function_and_version(name: str) -> tuple[str, int]:
     """The aiter function an operator follows, and its version: aiter.gemm@2 -> (gemm, 2)."""
     function, _, version = name.removeprefix("aiter.").rpartition("@")
     return function, int(version)
