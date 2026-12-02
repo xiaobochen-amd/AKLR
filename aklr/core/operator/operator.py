@@ -26,6 +26,18 @@ class Operator:
     workload: type[Workload] = Workload
 
     @classmethod
+    def fingerprint(cls, call: dict[str, Any]) -> tuple[Any, ...]:
+        """What tells calls apart, the call's inputs as Definition.bind puts them: the runtime keeps by it the
+        kernel it picked, and whether that kernel has run on such calls. Each tensor as _tensor_key has it,
+        each other input as it is. An operator overrides this for an input that changes from call to call
+        yet picks no kernel: it puts None in its place, or for an int a compiler is given, whether it is 1,
+        a multiple of 16 or neither, then calls this.
+        """
+        return tuple(
+            _tensor_key(value) if isinstance(value, torch.Tensor) else value for value in call.values()
+        )
+
+    @classmethod
     def infer_outputs(cls, inputs: dict[str, Any]) -> dict[str, torch.Tensor]:
         """The outputs for these inputs as meta tensors: shape and dtype, no data, no device. It only
         infers; the framework allocates from what it returns. inputs holds every input by name, the ones
@@ -54,3 +66,15 @@ class Operator:
             shape = [sizes[axis.name] for axis in out.shape]
             outputs[name] = torch.empty(shape, dtype=out.dtypes[0], device="meta")
         return outputs
+
+
+def _tensor_key(tensor: torch.Tensor) -> tuple[Any, ...]:
+    """What of a tensor a kernel is picked by, or a compiler makes a version per."""
+    return (
+        tensor.shape,
+        tensor.dtype,
+        tensor.stride(),  # triton: an int is 1, divisible by 16, or neither
+        tensor.device,  # triton keeps its versions per device
+        tensor.data_ptr() % 16 == 0,  # triton: an address divisible by 16 or not
+        tensor.untyped_storage().nbytes() <= 2**31 - 1,  # triton on AMD: within 2 GB or not
+    )

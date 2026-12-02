@@ -11,23 +11,37 @@ from aklr.core.kernel import Kernel, build
 from aklr.core.operator import Operator
 from aklr.core.runtime.table import Row, read_table
 
-_tables: dict[tuple[type[Operator], torch.device], tuple[Row, ...]] = {}  # read the first time asked
-_built: dict[str, Callable[..., Any]] = {}  # kernel id -> its function, built the first time it is picked
-
 
 @dataclass(frozen=True, kw_only=True)
 class Choice:
-    """The kernel picked for a call, and its function, called as the operator's function is."""
+    """The kernel picked for a call, and its function, called as the operator's function is. The kernel is
+    built the first time the function is called, not when picked, so a kernel failing to build fails the
+    call that runs it: aiter swallows what select raises, running its own, but not what the kernel raises.
+    """
 
     kernel: Kernel
     run: Callable[..., Any]
 
 
+_tables: dict[tuple[type[Operator], torch.device], tuple[Row, ...]] = {}  # read the first time asked
+_chosen: dict[tuple[type[Operator], tuple[Any, ...]], Choice | None] = {}  # by operator and fingerprint
+_runs: dict[str, Callable[..., Any]] = {}  # kernel id -> its one function, built on its first call
+
+
 def select(operator: type[Operator], args: tuple[Any, ...], kwargs: dict[str, Any]) -> Choice | None:
     """The kernel to run this call of the operator with: of those qualified here on a workload containing
-    the call, the fastest; None if there is none. It runs nothing.
+    the call, the fastest; None if there is none. It runs and builds nothing. What a call with the same
+    fingerprint was given is given again.
     """
     call = operator.definition.bind(args, kwargs)
+    key = (operator, operator.fingerprint(call))
+    if key not in _chosen:
+        _chosen[key] = _choose(operator, call)
+    return _chosen[key]
+
+
+def _choose(operator: type[Operator], call: dict[str, Any]) -> Choice | None:
+    """What select gives a call whose fingerprint it has not seen."""
     device = next(
         value.device for value in call.values() if isinstance(value, torch.Tensor) and value.is_cuda
     )
@@ -38,6 +52,19 @@ def select(operator: type[Operator], args: tuple[Any, ...], kwargs: dict[str, An
     if not rows:
         return None
     kernel = max(rows, key=lambda row: row.speedup).kernel
-    if kernel.id not in _built:
-        _built[kernel.id] = build(kernel)
-    return Choice(kernel=kernel, run=_built[kernel.id])
+    if kernel.id not in _runs:
+        _runs[kernel.id] = _built_on_first_call(kernel)
+    return Choice(kernel=kernel, run=_runs[kernel.id])
+
+
+def _built_on_first_call(kernel: Kernel) -> Callable[..., Any]:
+    """The kernel's function, the kernel built the first time it is called (see Choice)."""
+    function: Callable[..., Any] | None = None
+
+    def run(*args: Any, **kwargs: Any) -> Any:
+        nonlocal function
+        if function is None:
+            function = build(kernel)
+        return function(*args, **kwargs)
+
+    return run

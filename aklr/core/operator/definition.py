@@ -63,9 +63,9 @@ class Definition:
                 raise ValueError(f"input and output {name!r} must be tensors of the same shape and dtypes")
 
     def bind(self, args: tuple[Any, ...], kwargs: dict[str, Any]) -> dict[str, Any]:
-        """A call's inputs by name, as the function would take them: args in the order of inputs, then
-        kwargs, and every input left out at its default (a tensor's is None). Raises TypeError where the
-        function would.
+        """A call's inputs by name, in the order of inputs however they were passed, as the function would
+        take them: args in that order, then kwargs, and every input left out at its default (a tensor's is
+        None). Raises TypeError where the function would.
         """
         if len(args) > len(self.inputs):
             raise TypeError(f"{len(args)} inputs given, {len(self.inputs)} taken")
@@ -76,9 +76,12 @@ class Definition:
             if name in given:
                 raise TypeError(f"input {name!r} is given twice")
             given[name] = value
+        call = {}
         for name, arg in self.inputs.items():
-            if name not in given:
-                if not arg.optional:
-                    raise TypeError(f"input {name!r} is not given")
-                given[name] = arg.default if isinstance(arg, Scalar) else None
-        return given
+            if name in given:
+                call[name] = given[name]
+            elif arg.optional:
+                call[name] = arg.default if isinstance(arg, Scalar) else None
+            else:
+                raise TypeError(f"input {name!r} is not given")
+        return call
