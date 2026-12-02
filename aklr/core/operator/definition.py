@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -62,7 +63,7 @@ class Definition:
             ):
                 raise ValueError(f"input and output {name!r} must be tensors of the same shape and dtypes")
 
-    def bind(self, args: tuple[Any, ...], kwargs: dict[str, Any]) -> dict[str, Any]:
+    def bind(self, args: tuple[Any, ...], kwargs: Mapping[str, Any]) -> dict[str, Any]:
         """A call's inputs by name, in the order of inputs however they were passed, as the function would
         take them: args in that order, then kwargs, and every input left out at its default (a tensor's is
         None). Raises TypeError where the function would.

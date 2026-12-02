@@ -23,6 +23,10 @@ dependencies = [
     "pydantic>=2.12",
 ]
 
+# aiter finds AKLR's provider so; it serves nothing until a framework enables it in the process
+[project.entry-points."aiter.plugins"]
+aklr = "aklr.plugins.aiter.provider:Provider"
+
 [tool.setuptools.packages.find]
 include = ["aklr", "aklr.*"]
 

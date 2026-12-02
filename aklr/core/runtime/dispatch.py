@@ -4,7 +4,7 @@
 import inspect
 import re
 import types
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -86,7 +86,7 @@ def _signature(definition: Definition) -> inspect.Signature:
     return inspect.Signature(parameters, return_annotation=returns)
 
 
-def select(operator: type[Operator], args: tuple[Any, ...], kwargs: dict[str, Any]) -> Choice | None:
+def select(operator: type[Operator], args: tuple[Any, ...], kwargs: Mapping[str, Any]) -> Choice | None:
     """The kernel to run this call of the operator with: of those qualified here on a workload containing
     the call, the fastest; None if there is none. It runs and builds nothing. What a call with the same
     fingerprint was given is given again. None while torch.compile traces, so no pick is fixed in what it

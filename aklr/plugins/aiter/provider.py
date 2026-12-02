@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
+
+"""AKLR's provider to aiter: before each call of a function it routes, aiter asks whether AKLR serves it.
+aiter finds it by the entry point in pyproject.toml, and it serves nothing until enabled in the process,
+aiter.plugin.configure(enable=["aklr"]), as AKLR's sglang and vLLM plugins are to do.
+"""
+
+from collections.abc import Mapping
+from typing import Any
+
+from aiter import plugin
+
+from aklr.core import runtime
+from aklr.core.platform.env import switched_on
+from aklr.core.platform.versions import unmet
+from aklr.plugins import all_operators
+
+
+class Provider:
+    """Serves the aiter functions that the operators under aklr/plugins/aiter follow, those whose requires the
+    installed aiter meets: aiter.<function>@<version> serves <function> at that version. Serves nothing with
+    AKLR_PLUGIN or AKLR_PLUGIN_AITER at 0.
+    """
+
+    name = "aklr"
+    api_versions = {plugin.API_VERSION}
+
+    def __init__(self) -> None:
+        on = switched_on("AKLR_PLUGIN") and switched_on("AKLR_PLUGIN_AITER")
+        self.operators = {
+            _function(operator.name): operator
+            for operator in (all_operators().values() if on else ())
+            if operator.name.startswith("aiter.") and not unmet(operator.requires)
+        }
+        self.op_versions: dict[str, set[int]] = {}
+        for function, version in self.operators:
+            self.op_versions.setdefault(function, set()).add(version)
+        self._candidates: dict[str, plugin.KernelCandidate] = {}  # kernel id -> what aiter is given
+
+    def select(self, op: plugin.Op, args: tuple[Any, ...], kwargs: Mapping[str, Any]) -> Any:
+        """The kernel AKLR picks for this call, as aiter takes it, or None for aiter to run its own."""
+        choice = runtime.select(self.operators[op.name, op.version], args, kwargs)
+        if choice is None:
+            return None
+        kernel = choice.kernel
+        if kernel.id not in self._candidates:  # made once: the code hash takes some 8 us
+            self._candidates[kernel.id] = plugin.KernelCandidate(
+                provider=self.name,
+                kernel_id=kernel.id,
+                artifact_digest=f"aklr:{kernel.code_hash()}",
+                run=choice.run,
+            )
+        return self._candidates[kernel.id]
+
+
+def _function(name: str) -> tuple[str, int]:
+    """The aiter function an operator follows, and its version: aiter.gemm@2 -> (gemm, 2)."""
+    function, _, version = name.removeprefix("aiter.").rpartition("@")
+    return function, int(version)
