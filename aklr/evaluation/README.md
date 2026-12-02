@@ -30,7 +30,7 @@ python -m aklr evaluate \
 | task | 测什么 | 必须通过 | 已实现 |
 |---|---|---|---|
 | static_check | 不运行 kernel，只看 kernel 文件和源码：格式对不对、入口参数和算子对得上、没有不许的写法（全局状态、改进程级设置、把 GPU 的数读回 CPU、打印、读写文件、调用自己要替换的那个引擎函数）、只 import 允许的库 | 是 | 否 |
-| correctness | 和 Reference 比。baseline 也和 Reference 比，对不上就关闭这条 workload、报出来查（可能是 Reference 写错了） | 是 | 是 |
+| correctness | 和 Reference 比。baseline 也和 Reference 比，对不上就记下来、报出来查（可能是 Reference 写错了，也可能是引擎不准），不影响 kernel 合不合格 | 是 | 是 |
 | cudagraph | 录一次 CUDA graph，换几组输入重放，每次都对 | 是 | 否 |
 | torch_compile | 能被 torch.compile 编译，编译后结果也对 | 是 | 否 |
 | performance | 和 baseline 比快多少，只测不判 | 否 | 是 |
@@ -65,6 +65,6 @@ python -m aklr evaluate \
 
 ## 合格
 
-一条 workload 上能不能用某个 kernel，只由一个函数判断（`aklr/core/kernel/result.py` 的 `qualified`）：必须通过的 task 都通过、baseline 也正确、比 baseline 快 1.05 倍以上。运行时和 CI 都用它。
+一条 workload 上能不能用某个 kernel，只由一个函数判断（`aklr/core/kernel/result.py` 的 `qualified`）：必须通过的 task 都通过、比 baseline 快 1.05 倍以上。baseline 对不对不算在内：对不上的报出来查，kernel 照样按 Reference 判。运行时和 CI 都用它。
 
 PR 能合入的条件：必须通过的 task 都通过，并且至少一条 workload 合格。

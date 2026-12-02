@@ -44,7 +44,7 @@ def report(results: Results) -> str:
         lines.append("  ".join(line))
         lines += [f"    {task.task}: {task.reason}" for task in result.tasks if task.reason]
         lines += [
-            f"    {task.task}: CHECK: the baseline is wrong or raised; the workload stays closed"
+            f"    {task.task}: CHECK: the baseline is wrong or raised, to be looked into"
             for task in result.tasks
             if task.baseline_passed is False
         ]

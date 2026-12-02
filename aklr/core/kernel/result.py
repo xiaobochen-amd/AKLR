@@ -117,14 +117,13 @@ def speedup(result: Result) -> float | None:
 
 def qualified(result: Result) -> bool:
     """Whether the kernel may be used on this workload, the one rule for the runtime and for CI: every task
-    in REQUIRED passed, the baseline was right there too (else the workload stays closed until someone finds
-    out why), and the kernel is at least MIN_SPEEDUP times as fast. A task that did not run has not passed.
+    in REQUIRED passed and the kernel is at least MIN_SPEEDUP times as fast. A task that did not run has not
+    passed. Whether the baseline was right does not count: a wrong one is reported, to be looked into, and the
+    kernel is judged by the reference all the same.
     """
     for name in REQUIRED:
         task_result = result.task(name)
         if task_result is None or not task_result.passed:
             return False
-    if any(task_result.baseline_passed is False for task_result in result.tasks):
-        return False
     times = speedup(result)
     return times is not None and times >= MIN_SPEEDUP

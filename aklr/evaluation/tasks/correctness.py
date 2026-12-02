@@ -14,8 +14,8 @@ from aklr.plugins import find_operator
 
 class CorrectnessTask(Task):
     """The kernel against the reference on each group of inputs, and the baseline as well: a baseline that
-    disagrees with the reference, or raises, closes the workload, someone to find out what is wrong. Each
-    kernel on a device of its own.
+    disagrees with the reference, or raises, is recorded and reported, someone to find out what is wrong; the
+    kernel is judged all the same. Each kernel on a device of its own.
     """
 
     name = "correctness"
