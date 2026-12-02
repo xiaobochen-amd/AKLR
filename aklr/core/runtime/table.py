@@ -25,7 +25,7 @@ class Row:
 
 
 def read_table(operator: type[Operator], device: torch.device) -> tuple[Row, ...]:
-    """A row per workload the operator's kernels are qualified on, read from impl/ and results/ beside the file
+    """A row per workload the operator's kernels are qualified on, read from impls/ and results/ beside the file
     defining the operator. A kernel counts if it is of this operator (several may share a directory) and for
     the device's arch, the installed libraries meet its requires and the operator's, and its results are of
     its code as it is now; measured on any machine of the arch.
@@ -37,7 +37,7 @@ def read_table(operator: type[Operator], device: torch.device) -> tuple[Row, ...
     directory = Path(inspect.getfile(operator)).parent
     device_arch = arch(device)
     rows = []
-    for path in sorted((directory / "impl").glob("*.json")):
+    for path in sorted((directory / "impls").glob("*.json")):
         data = json.loads(path.read_text())
         if data["operator"] != operator.name:
             continue

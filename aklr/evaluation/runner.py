@@ -15,11 +15,11 @@ from aklr.plugins import find_operator
 
 
 def kernel_files(given: list[Path] | None) -> list[Path]:
-    """The kernel files given, a directory standing for its *.json; none given, every kernel's: impl/*.json
+    """The kernel files given, a directory standing for its *.json; none given, every kernel's: impls/*.json
     in the operators' directories under aklr/plugins.
     """
     if not given:
-        return sorted(Path(aklr.plugins.__file__).parent.glob("**/impl/*.json"))
+        return sorted(Path(aklr.plugins.__file__).parent.glob("**/impls/*.json"))
     return [file for path in given for file in (sorted(path.glob("*.json")) if path.is_dir() else [path])]
 
 

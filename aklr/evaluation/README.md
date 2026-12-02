@@ -17,7 +17,7 @@ python -m aklr evaluate \
 | 参数 | 意思 |
 |---|---|
 | `--tasks` | 跑哪些 task，按写的顺序跑 |
-| `--kernels` | kernel 文件，或目录（测目录下所有 `*.json`）；不写就测 `aklr/plugins` 下所有算子的 `impl/*.json` |
+| `--kernels` | kernel 文件，或目录（测目录下所有 `*.json`）；不写就测 `aklr/plugins` 下所有算子的 `impls/*.json` |
 | `--devices` | 用哪几张卡，默认全部 |
 | `--seed` | 种子，默认 0 |
 | `--repeats` | 每条 workload 造几组输入，默认 1，CI 用 3 |
@@ -61,7 +61,7 @@ python -m aklr evaluate \
 ## 输出
 
 - 报告：每条 workload 过没过、快多少、没通过的原因。
-- 结果文件：每个 kernel 一个，编号和 kernel 文件相同：`impl/3f9a2c1b.json` 的结果是 `results/3f9a2c1b.results.json`。运行时读它；只有 CI 能写，PR 不能改。
+- 结果文件：每个 kernel 一个，编号和 kernel 文件相同：`impls/3f9a2c1b.json` 的结果是 `results/3f9a2c1b.results.json`。运行时读它；只有 CI 能写，PR 不能改。
 
 ## 合格
 

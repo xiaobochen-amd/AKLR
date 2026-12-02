@@ -18,7 +18,7 @@ LANGUAGES = ("triton", "flydsl", "hip")  # each also the library its kernels mus
 @dataclass(frozen=True, kw_only=True)
 class Kernel:
     """A task and its answer: which operator, which workloads it takes, which GPU architecture it runs on,
-    and the code an agent wrote for it. One JSON file each, impl/<id>.json; its results are kept apart, in
+    and the code an agent wrote for it. One JSON file each, impls/<id>.json; its results are kept apart, in
     results/<id>.results.json.
     """
 
