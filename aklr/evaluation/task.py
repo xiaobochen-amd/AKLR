@@ -47,8 +47,7 @@ def by_kernel(
 
 def inputs(operator: type[Operator], workload: Workload, seeds: list[int]) -> list[dict[str, Any]]:
     """The groups of inputs the operator's Initializer makes for workload, from each seed."""
-    initializer = operator.initializer()
-    return [group for seed in seeds for group in initializer.make(workload, seed)]
+    return [group for seed in seeds for group in operator.inputs_from_workload(workload, seed)]
 
 
 def call(operator: type[Operator], fn: Callable[..., Any], group: dict[str, Any]) -> dict[str, Any]:

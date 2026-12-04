@@ -95,9 +95,7 @@ def _sizes(workload: Workload) -> list[dict[str, int]]:
     such as [{"m": 17}, {"m": 25}].
     """
     fixed = {name: value.size for name, value in workload.axes.items() if isinstance(value, FixedValue)}
-    if workload.trace is None:
-        if not workload.is_fixed():
-            raise ValueError("a workload not fixed in full needs a trace")
+    if workload.trace is None:  # so fixed in full, which Operator.workload_from_json sees to
         return [fixed]
     ranges = {name for name, value in workload.axes.items() if isinstance(value, RangeValue)}
     points = json.loads((Path(__file__).parent / workload.trace).read_text())

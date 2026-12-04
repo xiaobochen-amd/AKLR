@@ -111,12 +111,12 @@ def _choose(operator: type[Operator], call: dict[str, Any], device: torch.device
     """What select gives a call whose fingerprint it has not seen."""
     if not operator.accepts(call):
         return None
-    workload = operator.workload.from_call(operator.name, operator.definition, call)
+    workload = operator.workload_from_call(call)
     if (operator, device) not in _tables:
         _tables[operator, device] = read_table(operator, device)
     rows = [row for row in _tables[operator, device] if row.workload.contains(workload)]
     # a workload fixed in full first: its speedup was measured at this very call, a range's is an average
-    rows = [row for row in rows if row.workload.is_fixed()] or rows
+    rows = [row for row in rows if operator.is_fixed(row.workload)] or rows
     if not rows:
         return None
     kernel = max(rows, key=lambda row: row.speedup).kernel

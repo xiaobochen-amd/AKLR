@@ -55,7 +55,7 @@ class Result:
     @classmethod
     def from_json(cls, operator: type[Operator], data: dict[str, Any]) -> "Result":
         return cls(
-            workload=operator.workload.from_json(operator.name, operator.definition, data["workload"]),
+            workload=operator.workload_from_json(data["workload"]),
             tasks=tuple(TaskResult.from_json(task) for task in data["tasks"]),
         )
 

@@ -49,10 +49,7 @@ class Kernel:
             description=data["description"],
             authors=tuple(authors),
             arch=data["arch"],
-            workloads=tuple(
-                operator.workload.from_json(operator.name, operator.definition, workload)
-                for workload in data["workloads"]
-            ),
+            workloads=tuple(operator.workload_from_json(workload) for workload in data["workloads"]),
             language=data["language"],
             requires=data["requires"],
             entry=data["entry"],

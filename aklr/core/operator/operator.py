@@ -1,15 +1,16 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
-from typing import Any
+import enum
+from typing import Any, final
 
 import torch
 
 from aklr.core.operator.baseline import Baseline
-from aklr.core.operator.definition import Definition, Tensor
+from aklr.core.operator.definition import Definition, Scalar, Tensor
 from aklr.core.operator.initializer import Initializer
 from aklr.core.operator.reference import Reference
-from aklr.core.operator.workload import Workload
+from aklr.core.operator.workload import FixedValue, RangeValue, ScalarValue, TensorValue, Value, Workload
 
 # an attribute set on a tensor is a mark if of one of these, as aiter's is_shuffled is; a function is none
 MARK_TYPES = (bool, int, str, type(None))
@@ -26,7 +27,6 @@ class Operator:
     reference: type[Reference]
     baseline: type[Baseline]
     initializer: type[Initializer]
-    workload: type[Workload] = Workload
 
     @classmethod
     def accepts(cls, call: dict[str, Any]) -> bool:
@@ -65,6 +65,79 @@ class Operator:
         return tuple(
             _tensor_key(value) if isinstance(value, torch.Tensor) else value for value in call.values()
         )
+
+    @classmethod
+    def workload_from_call(cls, call: dict[str, Any]) -> Workload:
+        """The workload a call the operator accepts reads as, its inputs as Definition.bind puts them: each
+        input as it is, each axis as the tensors passed have it, so fixed in full.
+        """
+        inputs: dict[str, Value] = {}
+        for name, arg in cls.definition.inputs.items():
+            value = call[name]
+            if isinstance(arg, Tensor):
+                inputs[name] = TensorValue(dtype=None if value is None else value.dtype)
+            else:
+                inputs[name] = ScalarValue(value=value)
+        axes: dict[str, Value] = {name: FixedValue(size=size) for name, size in cls.axis_sizes(call).items()}
+        return Workload(operator=cls.name, axes=axes, inputs=inputs)
+
+    @classmethod
+    def workload_from_json(cls, data: dict[str, Any]) -> Workload:
+        """A workload of this operator from JSON, checked against the Definition: the axes and inputs it
+        has, the dtypes and values it allows, and a trace unless fixed in full.
+        """
+        if data["operator"] != cls.name:
+            raise ValueError(f"a workload of {data['operator']}, not {cls.name}")
+        axes, inputs = data.get("axes", {}), data.get("inputs", {})
+        workload = Workload(
+            operator=cls.name,
+            axes={name: _axis_from_json(name, value, cls.definition) for name, value in axes.items()},
+            inputs={name: _input_from_json(name, value, cls.definition) for name, value in inputs.items()},
+            trace=data.get("trace"),
+        )
+        if workload.trace is None and not cls.is_fixed(workload):
+            raise ValueError(f"{cls.name}: a workload not fixed in full needs a trace")
+        return workload
+
+    @classmethod
+    def is_fixed(cls, workload: Workload) -> bool:
+        """Whether the workload is fixed in full: every input written, and every axis of the tensors passed
+        written as one size, what a call reads as.
+        """
+        passed = [
+            arg
+            for name, arg in cls.definition.inputs.items()
+            if isinstance(arg, Tensor) and workload.inputs.get(name) != TensorValue(dtype=None)
+        ]
+        return (
+            set(workload.inputs) == set(cls.definition.inputs)
+            and set(workload.axes) == {axis.name for arg in passed for axis in arg.shape}
+            and all(isinstance(value, FixedValue) for value in workload.axes.values())
+        )
+
+    @final
+    @classmethod
+    def inputs_from_workload(cls, workload: Workload, seed: int) -> list[dict[str, Any]]:
+        """The groups of inputs its Initializer makes for the workload, the same for the same seed, checked:
+        at least one, each holding exactly the Definition's inputs, a call the operator accepts, and reading
+        back as a workload this one contains.
+        """
+        made_by = cls.initializer.__name__
+        groups = cls.initializer(cls.definition).generate(workload, seed)
+        if not groups:
+            raise ValueError(f"{made_by} made no inputs for {workload.operator}")
+        for group in groups:
+            if set(group) != set(cls.definition.inputs):
+                raise ValueError(
+                    f"{made_by} made inputs {sorted(group)}, "
+                    f"not the definition's {sorted(cls.definition.inputs)}"
+                )
+            if not cls.accepts(group):
+                raise ValueError(f"{made_by} made inputs {cls.name} does not accept")
+            made = cls.workload_from_call(group)
+            if not workload.contains(made):
+                raise ValueError(f"{made_by} made inputs outside the workload: {made.to_json()}")
+        return groups
 
     @classmethod
     def infer_outputs(cls, inputs: dict[str, Any]) -> dict[str, torch.Tensor]:
@@ -120,3 +193,54 @@ def _tensor_key(tensor: torch.Tensor) -> tuple[Any, ...]:
         if attributes
         else (),
     )
+
+
+def _axis_from_json(name: str, data: dict[str, Any], definition: Definition) -> Value:
+    axis_names = {
+        axis.name for arg in definition.inputs.values() if isinstance(arg, Tensor) for axis in arg.shape
+    }
+    if name in axis_names:
+        if list(data) == ["fixed"]:
+            return FixedValue(size=data["fixed"])
+        if list(data) == ["range"] and data["range"][0] <= data["range"][1]:
+            return RangeValue(min=data["range"][0], max=data["range"][1])
+    raise ValueError(
+        f"axis {name}: {data} must be an axis of the definition, fixed or a range with min <= max"
+    )
+
+
+def _input_from_json(name: str, data: dict[str, Any], definition: Definition) -> Value:
+    arg = definition.inputs.get(name)
+    if isinstance(arg, Tensor) and list(data) == ["tensor"]:
+        tensor = data["tensor"]  # {"dtype": name}; None for one not passed
+        if tensor is None or list(tensor) == ["dtype"]:
+            dtype = None if tensor is None else _dtype(tensor["dtype"])
+            if dtype in arg.dtypes or (dtype is None and arg.optional):
+                return TensorValue(dtype=dtype)
+    if isinstance(arg, Scalar) and list(data) == ["scalar"]:
+        value = _decode(arg.type, data["scalar"])
+        if not arg.values or value in arg.values or (value is None and arg.optional):
+            return ScalarValue(value=value)
+    raise ValueError(f"input {name}: {data} is not what the definition allows")
+
+
+def _decode(kind: type, value: Any) -> Any:
+    """A scalar of this type from what JSON holds of it, the inverse of workload's _encode."""
+    if value is None:
+        return None
+    if kind is torch.dtype:
+        return _dtype(value)
+    if issubclass(kind, enum.Enum):
+        if value not in kind.__members__:
+            raise ValueError(f"{value!r} is not a member of {kind.__name__}")
+        return kind[value]
+    if kind is tuple:
+        return tuple(value)
+    return value
+
+
+def _dtype(name: str) -> torch.dtype:
+    dtype = getattr(torch, name, None)
+    if not isinstance(dtype, torch.dtype):
+        raise ValueError(f"{name!r} is not a torch dtype")
+    return dtype
