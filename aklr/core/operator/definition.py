@@ -24,6 +24,7 @@ class Tensor:
     dtypes: tuple[torch.dtype, ...]
     description: str
     optional: bool = False  # may be None: an input left out, an output not computed
+    mutable: bool = False  # an input the function writes into; it changes no other
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -40,8 +41,8 @@ class Scalar:
 @dataclass(frozen=True, kw_only=True)
 class Definition:
     """The interface of an operator, written as the engine's function is: inputs are its parameters
-    in order, outputs what it returns in order. A name in both is an input the function writes into
-    and returns, e.g. out; when it is not passed, the framework allocates it.
+    in order, outputs what it returns in order. An input the function writes into is mutable; one it
+    also returns is named in both, e.g. out; when it is not passed, the framework allocates it.
     """
 
     description: str
@@ -57,11 +58,15 @@ class Definition:
                         raise ValueError(f"two different axes are named {axis.name!r}")
                     axes[axis.name] = axis
         for name, output in self.outputs.items():
+            if output.mutable:
+                raise ValueError(f"output {name!r} is mutable, which only an input is")
             given = self.inputs.get(name)
-            if given is not None and (
-                not isinstance(given, Tensor) or given.shape != output.shape or given.dtypes != output.dtypes
-            ):
+            if given is None:
+                continue
+            if not isinstance(given, Tensor) or given.shape != output.shape or given.dtypes != output.dtypes:
                 raise ValueError(f"input and output {name!r} must be tensors of the same shape and dtypes")
+            if not given.mutable:
+                raise ValueError(f"input {name!r} is returned as an output, so written: it must be mutable")
 
     def bind(self, args: tuple[Any, ...], kwargs: Mapping[str, Any]) -> dict[str, Any]:
         """A call's inputs by name, in the order of inputs however they were passed, as the function would

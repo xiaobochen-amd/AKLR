@@ -49,7 +49,8 @@ def api(operator: type[Operator], fallback: Callable[..., Any]) -> Callable[...,
 
     plain.__signature__ = _signature(definition)  # type: ignore[attr-defined]
     name = re.sub(r"\W", "_", operator.name)  # aiter.gemm@2 -> aiter_gemm_2
-    custom_op = torch.library.custom_op(f"aklr::{name}", plain, mutates_args=())
+    mutable = [key for key, arg in definition.inputs.items() if isinstance(arg, Tensor) and arg.mutable]
+    custom_op = torch.library.custom_op(f"aklr::{name}", plain, mutates_args=mutable)
 
     @custom_op.register_fake
     def fake(*args: Any, **kwargs: Any) -> Any:

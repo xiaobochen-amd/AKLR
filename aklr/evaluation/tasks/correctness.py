@@ -6,7 +6,7 @@ from collections.abc import Callable
 from typing import Any
 
 from aklr.core.kernel import Kernel, TaskResult, build
-from aklr.core.operator import Operator, Workload
+from aklr.core.operator import Operator, Tensor, Workload
 from aklr.evaluation.parallel import spread
 from aklr.evaluation.task import Task, by_kernel, call, inputs
 from aklr.plugins import find_operator
@@ -21,7 +21,20 @@ class CorrectnessTask(Task):
     name = "correctness"
 
     def run(self, kernels: list[Kernel], devices: list[int], seeds: list[int]) -> dict[str, list[TaskResult]]:
+        for operator in {find_operator(kernel.operator) for kernel in kernels}:
+            _check_criteria(operator)
         return by_kernel(self.name, kernels, spread(functools.partial(_check, seeds=seeds), kernels, devices))
+
+
+def _check_criteria(operator: type[Operator]) -> None:
+    """Raises unless each tensor the reference compares is one the function gives: an output, or a mutable
+    input. Another input the function does not write, so there is nothing of the kernel's to compare.
+    """
+    definition = operator.definition
+    for name in operator.reference.criteria:
+        given = definition.inputs.get(name)
+        if name not in definition.outputs and not (isinstance(given, Tensor) and given.mutable):
+            raise ValueError(f"{operator.name}: {name} is compared, but is no output or mutable input")
 
 
 def _check(kernel: Kernel, seeds: list[int]) -> list[TaskResult]:
