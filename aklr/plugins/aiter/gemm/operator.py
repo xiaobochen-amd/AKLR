@@ -66,7 +66,11 @@ class GemmA8W8BlockscaleBpreshuffle(Operator):
                 default=torch.bfloat16,
             ),
         },
-        outputs={"out": Tensor(shape=(m, n), dtypes=OUT, description="(XQ * x_scale) @ (WQ * w_scale).T")},
+        outputs={
+            "out": Tensor(
+                shape=(m, n), dtypes=OUT, description="(XQ * x_scale) @ (WQ * w_scale).T", mutable=True
+            )
+        },
     )
 
     reference = GemmA8W8BlockscaleBpreshuffleReference
@@ -120,7 +124,11 @@ class GemmA8W8Blockscale(Operator):
                 default=None,
             ),
         },
-        outputs={"out": Tensor(shape=(m, n), dtypes=OUT, description="(XQ * x_scale) @ (WQ * w_scale).T")},
+        outputs={
+            "out": Tensor(
+                shape=(m, n), dtypes=OUT, description="(XQ * x_scale) @ (WQ * w_scale).T", mutable=True
+            )
+        },
     )
 
     reference = GemmA8W8BlockscaleReference

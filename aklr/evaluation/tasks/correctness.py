@@ -27,14 +27,20 @@ class CorrectnessTask(Task):
 
 
 def _check_criteria(operator: type[Operator]) -> None:
-    """Raises unless each tensor the reference compares is one the function gives: an output, or a mutable
-    input. Another input the function does not write, so there is nothing of the kernel's to compare.
+    """Raises unless the reference compares the tensors the function changes, each and no other: the
+    Definition's mutable ones.
     """
     definition = operator.definition
-    for name in operator.reference.criteria:
-        given = definition.inputs.get(name)
-        if name not in definition.outputs and not (isinstance(given, Tensor) and given.mutable):
-            raise ValueError(f"{operator.name}: {name} is compared, but is no output or mutable input")
+    mutable = {
+        name
+        for name, arg in (definition.inputs | definition.outputs).items()
+        if isinstance(arg, Tensor) and arg.mutable
+    }
+    compared = set(operator.reference.criteria)
+    if compared != mutable:
+        raise ValueError(
+            f"{operator.name}: the reference compares {sorted(compared)}, the mutable tensors are {sorted(mutable)}"
+        )
 
 
 def _check(kernel: Kernel, seeds: list[int]) -> list[TaskResult]:
