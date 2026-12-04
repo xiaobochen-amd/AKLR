@@ -88,10 +88,11 @@ def _signature(definition: Definition) -> inspect.Signature:
 
 def select(operator: type[Operator], args: tuple[Any, ...], kwargs: Mapping[str, Any]) -> Choice | None:
     """The kernel to run this call of the operator with: of those qualified here on a workload containing
-    the call, the fastest, a workload fixed in full before one with ranges; None if there is none. It runs
-    and builds nothing. What a call with the same fingerprint was given is given again. None while
-    torch.compile traces, so no pick is fixed in what it compiles; and None, not kept, for a call first seen
-    while a CUDA graph is captured on its device, its kernel not yet run and so not compiled.
+    the call, the fastest, a workload fixed in full before one with ranges; None if there is none, or the
+    operator does not accept the call. It runs and builds nothing. What a call with the same fingerprint was
+    given is given again. None while torch.compile traces, so no pick is fixed in what it compiles; and None,
+    not kept, for a call first seen while a CUDA graph is captured on its device, its kernel not yet run and
+    so not compiled.
     """
     if torch.compiler.is_compiling():
         return None
@@ -108,6 +109,8 @@ def select(operator: type[Operator], args: tuple[Any, ...], kwargs: Mapping[str,
 
 def _choose(operator: type[Operator], call: dict[str, Any], device: torch.device) -> Choice | None:
     """What select gives a call whose fingerprint it has not seen."""
+    if not operator.accepts(call):
+        return None
     workload = operator.workload.from_call(operator.name, operator.definition, call)
     if (operator, device) not in _tables:
         _tables[operator, device] = read_table(operator, device)
