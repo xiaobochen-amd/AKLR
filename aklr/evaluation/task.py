@@ -52,11 +52,20 @@ def inputs(operator: type[Operator], workload: Workload, seeds: list[int]) -> li
 
 def call(operator: type[Operator], fn: Callable[..., Any], group: dict[str, Any]) -> dict[str, Any]:
     """fn called as the operator's function, on its own copy of a group of inputs: every input and output by
-    name after it ran, as Reference.check takes them.
+    name after it ran, as Reference.check takes them. An output not returned is None: each one where fn
+    returns nothing, those after the last where it returns fewer. Raises where an output that is None is not
+    optional, or more are returned than the Definition has.
     """
     copy = {
         name: value.clone() if isinstance(value, torch.Tensor) else value for name, value in group.items()
     }
     returned = fn(**copy)
-    values = returned if isinstance(returned, tuple) else (returned,)
-    return copy | dict(zip(operator.definition.outputs, values, strict=True))
+    outputs = operator.definition.outputs
+    values = () if returned is None else returned if isinstance(returned, tuple) else (returned,)
+    if len(values) > len(outputs):
+        raise ValueError(f"{len(values)} outputs are returned, the definition has {len(outputs)}")
+    values += (None,) * (len(outputs) - len(values))
+    for (name, output), value in zip(outputs.items(), values, strict=True):
+        if value is None and not output.optional:
+            raise ValueError(f"output {name!r} is not returned, and is not optional")
+    return copy | dict(zip(outputs, values, strict=True))

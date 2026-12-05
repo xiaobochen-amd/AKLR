@@ -36,17 +36,21 @@ def api(operator: type[Operator], fallback: Callable[..., Any]) -> Callable[...,
     torch.compile traces, it is a torch custom op, aklr::<the operator's name>, which the compiler does not
     trace into, so the pick is made at each call, not fixed in what it compiles; the compiler learns the
     outputs from infer_outputs. Otherwise it is the plain function: the custom op would cost a call 14 us.
+    An operator with an optional output is the plain function alone, a custom op returning a tensor or None
+    not being one torch has: traced, select gives None, and the fallback is what is compiled.
     """
     definition = operator.definition
-    if definition.inputs.keys() & definition.outputs.keys():
-        raise NotImplementedError(
-            f"{operator.name} returns an input it writes into, which a custom op may not"
-        )
 
     def plain(*args: Any, **kwargs: Any) -> Any:
         choice = select(operator, args, kwargs)
         return (fallback if choice is None else choice.run)(*args, **kwargs)
 
+    if any(output.optional for output in definition.outputs.values()):
+        return plain
+    if definition.inputs.keys() & definition.outputs.keys():
+        raise NotImplementedError(
+            f"{operator.name} returns an input it writes into, which a custom op may not"
+        )
     plain.__signature__ = _signature(definition)  # type: ignore[attr-defined]
     name = re.sub(r"\W", "_", operator.name)  # aiter.gemm@2 -> aiter_gemm_2
     mutable = [key for key, arg in definition.inputs.items() if isinstance(arg, Tensor) and arg.mutable]
@@ -60,7 +64,9 @@ def api(operator: type[Operator], fallback: Callable[..., Any]) -> Callable[...,
             torch.empty(out.shape, dtype=out.dtype, device=device)
             for out in operator.infer_outputs(call).values()
         ]
-        return outputs[0] if len(outputs) == 1 else tuple(outputs)
+        if len(outputs) == 1:
+            return outputs[0]
+        return tuple(outputs) or None  # no output: the function returns nothing
 
     def function(*args: Any, **kwargs: Any) -> Any:
         return (custom_op if torch.compiler.is_compiling() else plain)(*args, **kwargs)
