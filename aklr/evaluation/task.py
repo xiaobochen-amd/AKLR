@@ -1,11 +1,10 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
+import copy
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from typing import Any, ClassVar
-
-import torch
 
 from aklr.core.kernel import Kernel, TaskResult
 from aklr.core.kernel.result import REQUIRED
@@ -52,14 +51,13 @@ def inputs(operator: type[Operator], workload: Workload, seeds: list[int]) -> li
 
 def call(operator: type[Operator], fn: Callable[..., Any], group: dict[str, Any]) -> dict[str, Any]:
     """fn called as the operator's function, on its own copy of a group of inputs: every input and output by
-    name after it ran, as Reference.check takes them. An output not returned is None: each one where fn
-    returns nothing, those after the last where it returns fewer. Raises where an output that is None is not
-    optional, or more are returned than the Definition has.
+    name after it ran, as Reference.check takes them. The copy is the group as it was made: each tensor's
+    strides, offset and storage, the storage tensors share, their marks. An output not returned is None:
+    each one where fn returns nothing, those after the last where it returns fewer. Raises where an output
+    that is None is not optional, or more are returned than the Definition has.
     """
-    copy = {
-        name: value.clone() if isinstance(value, torch.Tensor) else value for name, value in group.items()
-    }
-    returned = fn(**copy)
+    copied = copy.deepcopy(group)
+    returned = fn(**copied)
     outputs = operator.definition.outputs
     values = () if returned is None else returned if isinstance(returned, tuple) else (returned,)
     if len(values) > len(outputs):
@@ -68,4 +66,4 @@ def call(operator: type[Operator], fn: Callable[..., Any], group: dict[str, Any]
     for (name, output), value in zip(outputs.items(), values, strict=True):
         if value is None and not output.optional:
             raise ValueError(f"output {name!r} is not returned, and is not optional")
-    return copy | dict(zip(outputs, values, strict=True))
+    return copied | dict(zip(outputs, values, strict=True))
