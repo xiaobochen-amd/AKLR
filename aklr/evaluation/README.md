@@ -6,7 +6,7 @@ kernel 对不对、快多少，由 evaluation 测出来，不靠人读代码。�
 
 ```bash
 python -m aklr evaluate \
-    --tasks correctness,performance \
+    --tasks correctness,cudagraph,torch_compile,performance \
     --kernels <kernel 文件或目录> \
     --devices 4,5,6,7 \
     --seed 0 \
@@ -31,8 +31,8 @@ python -m aklr evaluate \
 |---|---|---|---|
 | static_check | 不运行 kernel，只看 kernel 文件和源码：格式对不对、入口参数和算子对得上、没有不许的写法（全局状态、改进程级设置、把 GPU 的数读回 CPU、打印、读写文件、调用自己要替换的那个引擎函数）、只 import 允许的库 | 是 | 否 |
 | correctness | 和 Reference 比。baseline 也和 Reference 比，对不上就记下来、报出来查（可能是 Reference 写错了，也可能是引擎不准），不影响 kernel 合不合格 | 是 | 是 |
-| cudagraph | 录一次 CUDA graph，换几组输入重放，每次都对 | 是 | 否 |
-| torch_compile | 能被 torch.compile 编译，编译后结果也对 | 是 | 否 |
+| cudagraph | 录一次 CUDA graph，换一组输入重放，每次都对 | 是 | 是 |
+| torch_compile | 能被 torch.compile 编译，编译后结果也对 | 是 | 是 |
 | performance | 和 baseline 比快多少，只测不判 | 否 | 是 |
 
 ### P1

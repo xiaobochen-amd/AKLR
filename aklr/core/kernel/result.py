@@ -7,9 +7,9 @@ from typing import Any
 from aklr.core.operator import Operator, Workload
 
 MIN_SPEEDUP = 1.05
-# what a kernel must pass on a workload to be used there, and evaluation stops a kernel failing; the other
-# tasks that must pass join once written
-REQUIRED = ("correctness",)
+# what a kernel must pass on a workload to be used there, and evaluation stops a kernel failing;
+# static_check joins once written
+REQUIRED = ("correctness", "cudagraph", "torch_compile")
 
 
 @dataclass(frozen=True, kw_only=True)

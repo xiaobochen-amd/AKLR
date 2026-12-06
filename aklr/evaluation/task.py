@@ -52,18 +52,23 @@ def inputs(operator: type[Operator], workload: Workload, seeds: list[int]) -> li
 def call(operator: type[Operator], fn: Callable[..., Any], group: dict[str, Any]) -> dict[str, Any]:
     """fn called as the operator's function, on its own copy of a group of inputs: every input and output by
     name after it ran, as Reference.check takes them. The copy is the group as it was made: each tensor's
-    strides, offset and storage, the storage tensors share, their marks. An output not returned is None:
-    each one where fn returns nothing, those after the last where it returns fewer. Raises where an output
-    that is None is not optional, or more are returned than the Definition has.
+    strides, offset and storage, the storage tensors share, their marks.
     """
     copied = copy.deepcopy(group)
-    returned = fn(**copied)
-    outputs = operator.definition.outputs
+    return copied | outputs(operator, fn(**copied))
+
+
+def outputs(operator: type[Operator], returned: Any) -> dict[str, Any]:
+    """What the operator's function returned, by the Definition's outputs. An output not returned is None:
+    each one where it returns nothing, those after the last where it returns fewer. Raises where an output
+    that is None is not optional, or more are returned than the Definition has.
+    """
+    defined = operator.definition.outputs
     values = () if returned is None else returned if isinstance(returned, tuple) else (returned,)
-    if len(values) > len(outputs):
-        raise ValueError(f"{len(values)} outputs are returned, the definition has {len(outputs)}")
-    values += (None,) * (len(outputs) - len(values))
-    for (name, output), value in zip(outputs.items(), values, strict=True):
+    if len(values) > len(defined):
+        raise ValueError(f"{len(values)} outputs are returned, the definition has {len(defined)}")
+    values += (None,) * (len(defined) - len(values))
+    for (name, output), value in zip(defined.items(), values, strict=True):
         if value is None and not output.optional:
             raise ValueError(f"output {name!r} is not returned, and is not optional")
-    return copied | dict(zip(outputs, values, strict=True))
+    return dict(zip(defined, values, strict=True))

@@ -33,30 +33,49 @@ _runs: dict[str, Callable[..., Any]] = {}  # kernel id -> its one function, buil
 
 def api(operator: type[Operator], fallback: Callable[..., Any]) -> Callable[..., Any]:
     """The operator's function, called as the engine's is: the kernel select picks, else fallback. While
-    torch.compile traces, it is a torch custom op, aklr::<the operator's name>, which the compiler does not
-    trace into, so the pick is made at each call, not fixed in what it compiles; the compiler learns the
-    outputs from infer_outputs. Otherwise it is the plain function: the custom op would cost a call 14 us.
-    An operator with an optional output is the plain function alone, a custom op returning a tensor or None
-    not being one torch has: traced, select gives None, and the fallback is what is compiled.
+    torch.compile traces, it is a torch custom op (custom_op), which the compiler does not trace into, so
+    the pick is made at each call, not fixed in what it compiles. Otherwise it is the plain function: the
+    custom op would cost a call 14 us. An operator that custom_op makes none of is the plain function
+    alone: traced, select gives None, and the fallback is what is compiled.
     """
-    definition = operator.definition
 
     def plain(*args: Any, **kwargs: Any) -> Any:
         choice = select(operator, args, kwargs)
         return (fallback if choice is None else choice.run)(*args, **kwargs)
 
-    if any(output.optional for output in definition.outputs.values()):
+    op = custom_op(operator, plain, operator.name)
+    if op is None:
         return plain
+
+    def function(*args: Any, **kwargs: Any) -> Any:
+        return (op if torch.compiler.is_compiling() else plain)(*args, **kwargs)
+
+    return function
+
+
+def custom_op(operator: type[Operator], fn: Callable[..., Any], name: str) -> Callable[..., Any] | None:
+    """fn, called as the operator's function is, as a torch custom op, aklr::<name>: the compiler takes it
+    whole and learns its outputs from infer_outputs. None for an operator with an optional output, a custom
+    op returning a tensor or None not being one torch has. api makes one of what it picks; evaluation one of
+    a kernel's function, to run it as compiled code does.
+    """
+    definition = operator.definition
+    if any(output.optional for output in definition.outputs.values()):
+        return None
     if definition.inputs.keys() & definition.outputs.keys():
         raise NotImplementedError(
             f"{operator.name} returns an input it writes into, which a custom op may not"
         )
-    plain.__signature__ = _signature(definition)  # type: ignore[attr-defined]
-    name = re.sub(r"\W", "_", operator.name)  # aiter.gemm@2 -> aiter_gemm_2
-    mutable = [key for key, arg in definition.inputs.items() if isinstance(arg, Tensor) and arg.mutable]
-    custom_op = torch.library.custom_op(f"aklr::{name}", plain, mutates_args=mutable)
 
-    @custom_op.register_fake
+    def body(*args: Any, **kwargs: Any) -> Any:  # fn in a function of its own, which the signature is set on
+        return fn(*args, **kwargs)
+
+    body.__signature__ = _signature(definition)  # type: ignore[attr-defined]
+    mutable = [key for key, arg in definition.inputs.items() if isinstance(arg, Tensor) and arg.mutable]
+    identifier = re.sub(r"\W", "_", name)  # aiter.gemm@2 -> aiter_gemm_2
+    op = torch.library.custom_op(f"aklr::{identifier}", body, mutates_args=mutable)
+
+    @op.register_fake
     def fake(*args: Any, **kwargs: Any) -> Any:
         call = definition.bind(args, kwargs)
         device = _device(call)
@@ -68,10 +87,7 @@ def api(operator: type[Operator], fallback: Callable[..., Any]) -> Callable[...,
             return outputs[0]
         return tuple(outputs) or None  # no output: the function returns nothing
 
-    def function(*args: Any, **kwargs: Any) -> Any:
-        return (custom_op if torch.compiler.is_compiling() else plain)(*args, **kwargs)
-
-    return function
+    return op
 
 
 def _signature(definition: Definition) -> inspect.Signature:

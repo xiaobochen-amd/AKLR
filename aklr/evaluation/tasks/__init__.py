@@ -3,6 +3,10 @@
 
 from aklr.evaluation.task import Task
 from aklr.evaluation.tasks.correctness import CorrectnessTask
+from aklr.evaluation.tasks.cudagraph import CudagraphTask
 from aklr.evaluation.tasks.performance import PerformanceTask
+from aklr.evaluation.tasks.torch_compile import TorchCompileTask
 
-TASKS: dict[str, Task] = {task.name: task for task in (CorrectnessTask(), PerformanceTask())}
+TASKS: dict[str, Task] = {
+    task.name: task for task in (CorrectnessTask(), CudagraphTask(), TorchCompileTask(), PerformanceTask())
+}

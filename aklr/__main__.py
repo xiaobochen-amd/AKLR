@@ -17,7 +17,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m aklr")
     commands = parser.add_subparsers(dest="command", required=True)
     command = commands.add_parser("evaluate", help="put kernels through tasks, write their results")
-    command.add_argument("--tasks", default="correctness,performance", help="comma separated, run in order")
+    command.add_argument(
+        "--tasks",
+        default="correctness,cudagraph,torch_compile,performance",
+        help="comma separated, run in order",
+    )
     command.add_argument(
         "--kernels", type=Path, nargs="+", help="kernel files or directories; all by default"
     )
