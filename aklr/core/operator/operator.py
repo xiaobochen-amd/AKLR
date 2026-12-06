@@ -88,14 +88,16 @@ class Operator:
         """
         if data["operator"] != cls.name:
             raise ValueError(f"a workload of {data['operator']}, not {cls.name}")
-        axes, inputs = data.get("axes", {}), data.get("inputs", {})
+        axes, inputs, traces = data.get("axes", {}), data.get("inputs", {}), data.get("traces", [])
+        if not isinstance(traces, list) or not all(isinstance(trace, str) for trace in traces):
+            raise ValueError(f"traces {traces!r} is not a list of files")
         workload = Workload(
             operator=cls.name,
             axes={name: _axis_from_json(name, value, cls.definition) for name, value in axes.items()},
             inputs={name: _input_from_json(name, value, cls.definition) for name, value in inputs.items()},
-            trace=data.get("trace"),
+            traces=list(traces),
         )
-        if workload.trace is None and not cls.is_fixed(workload):
+        if not workload.traces and not cls.is_fixed(workload):
             raise ValueError(f"{cls.name}: a workload not fixed in full needs a trace")
         return workload
 

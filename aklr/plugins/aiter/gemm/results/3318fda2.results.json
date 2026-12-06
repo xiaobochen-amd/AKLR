@@ -121,7 +121,7 @@
           "w_scale": {"tensor": {"dtype": "float32"}},
           "dtype": {"scalar": "bfloat16"}
         },
-        "trace": "traces/m_1_16.json"
+        "traces": ["traces/m_1_16.json"]
       },
       "tasks": [
         {"task": "correctness", "passed": true, "baseline_passed": true, "metrics": {}},
@@ -145,7 +145,7 @@
           "w_scale": {"tensor": {"dtype": "float32"}},
           "dtype": {"scalar": "bfloat16"}
         },
-        "trace": "traces/m_17_32.json"
+        "traces": ["traces/m_17_32.json"]
       },
       "tasks": [
         {"task": "correctness", "passed": true, "baseline_passed": true, "metrics": {}},

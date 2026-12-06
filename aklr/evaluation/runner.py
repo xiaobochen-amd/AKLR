@@ -85,7 +85,7 @@ def _trace_hashes(kernel: Kernel) -> dict[str, str]:
     changed, the workloads tested at it are to be tested again. The runtime does not look at them.
     """
     directory = Path(inspect.getfile(find_operator(kernel.operator))).parent
-    traces = sorted({workload.trace for workload in kernel.workloads if workload.trace is not None})
+    traces = sorted({trace for workload in kernel.workloads for trace in workload.traces})
     return {trace: hashlib.sha256((directory / trace).read_bytes()).hexdigest() for trace in traces}
 
 

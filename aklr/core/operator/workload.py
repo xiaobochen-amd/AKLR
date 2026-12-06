@@ -3,7 +3,7 @@
 
 import enum
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import torch
@@ -68,15 +68,16 @@ class ScalarValue(Value):
 class Workload:
     """An operator's Definition inputs specialized: each axis to a FixedValue or a RangeValue, each input
     to a TensorValue or a ScalarValue. What is not written is not compared. A workload not fixed in full
-    brings a trace, which its operator's Initializer makes the test inputs from. A call reads as a
-    workload fixed in full, and kernels are picked by the workloads containing it. It is data alone: its
-    operator reads a call or JSON as one, and tells whether it is fixed in full.
+    brings a trace or several, which its operator's Initializer makes the test inputs from: several where
+    calls of one shape differ in their values, which a kernel is not picked by, so one kernel runs them all.
+    A call reads as a workload fixed in full, and kernels are picked by the workloads containing it. It is
+    data alone: its operator reads a call or JSON as one, and tells whether it is fixed in full.
     """
 
     operator: str  # source.name@version
     axes: dict[str, Value]
     inputs: dict[str, Value]
-    trace: str | None = None  # a file in the operator's directory
+    traces: list[str] = field(default_factory=list)  # files in the operator's directory
 
     def to_json(self) -> dict[str, Any]:
         data: dict[str, Any] = {
@@ -84,8 +85,8 @@ class Workload:
             "axes": {name: value.to_json() for name, value in self.axes.items()},
             "inputs": {name: value.to_json() for name, value in self.inputs.items()},
         }
-        if self.trace is not None:
-            data["trace"] = self.trace
+        if self.traces:
+            data["traces"] = list(self.traces)
         return data
 
     def contains(self, other: "Workload") -> bool:

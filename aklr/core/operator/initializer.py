@@ -23,7 +23,7 @@ class Initializer:
         one group for a workload without a trace, so fixed in full: each scalar its value, each tensor passed
         random on the default device, floating point only. An operator with more to it overrides this.
         """
-        if workload.trace is not None:
+        if workload.traces:
             raise NotImplementedError(
                 f"{type(self).__name__} makes only a workload fixed in full without a trace;"
                 " override generate"

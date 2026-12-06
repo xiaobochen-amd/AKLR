@@ -233,7 +233,7 @@
           "scalar": "bfloat16"
         }
       },
-      "trace": "traces/m_1_16.json"
+      "traces": ["traces/m_1_16.json"]
     },
     {
       "operator": "aiter.gemm_a8w8_blockscale_bpreshuffle@2",
@@ -282,7 +282,7 @@
           "scalar": "bfloat16"
         }
       },
-      "trace": "traces/m_17_32.json"
+      "traces": ["traces/m_17_32.json"]
     }
   ],
   "language": "triton",
