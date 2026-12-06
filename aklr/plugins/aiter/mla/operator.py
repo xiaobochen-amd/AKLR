@@ -8,7 +8,7 @@ from aklr.plugins.aiter.mla.baseline import MlaDecodeFwdBaseline
 from aklr.plugins.aiter.mla.initializer import MlaDecodeFwdInitializer
 from aklr.plugins.aiter.mla.reference import MlaDecodeFwdReference
 
-FP8 = (torch.float8_e4m3fn,)
+FP8 = (torch.float8_e4m3fn, torch.float8_e4m3fnuz)  # gfx950's fp8, and gfx942's: aiter takes an arch's own
 BF16 = (torch.bfloat16,)
 FP32 = (torch.float32,)
 INT32 = (torch.int32,)
