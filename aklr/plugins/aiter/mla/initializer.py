@@ -19,6 +19,10 @@ SCHEDULE = (
     "reduce_partial_map",
 )
 MAX_ROWS = 16384  # the most rows vLLM batches (max_num_batched_tokens), which it sizes aiter's schedule for
+# the KV cache's sizes. triton compiles a kernel one way for a cache within 2 GB and another past it, so one
+# of each: what a timing rotates through, its calls each reading entries of their own (the vLLM recorded has
+# 1.4 GB), and 4 GB, as a larger server has
+CACHES_MB = (ROTATING_BUFFER_MB, 4096)
 
 
 class MlaDecodeFwdInitializer(Initializer):
@@ -36,11 +40,11 @@ class MlaDecodeFwdInitializer(Initializer):
     by q how many rows share their KV: 2 requests of 6, 3 of 4 and 12 of 1 are each a call of 12 rows, and
     read 2, 3 and 12 times topk entries. A file holds one kind of step, c requests of mtp rows each
     (traces/glm53.agentx.c2.mtp6.jsonl), and a workload names every kind that has its rows: the calls are of
-    one shape, so one kernel runs them all. What an engine adds is here, not in the trace: the KV cache, one
-    for every step, as large as the fullest step's requests need and at least ROTATING_BUFFER_MB, so a
-    timing's calls each read entries of their own; aiter's schedule, made as vLLM makes it and sized as vLLM
-    sizes it (MAX_ROWS). The workload fixes heads, d_qk and d_v. q and the KV cache are N(0, 1) in fp8,
-    their scales 1; a request's entries are drawn from the whole cache.
+    one shape, so one kernel runs them all. What an engine adds is here, not in the trace: the KV cache, of
+    each size in CACHES_MB, or as large as the fullest step's requests need where that is more, every step a
+    group of inputs in each; aiter's schedule, made as vLLM makes it and sized as vLLM sizes it (MAX_ROWS).
+    The workload fixes heads, d_qk and d_v. q and the KV cache are N(0, 1) in fp8, their scales 1; a
+    request's entries are drawn from the whole cache.
     """
 
     def generate(self, workload: Workload, seed: int) -> list[dict[str, Any]]:
@@ -67,48 +71,49 @@ class MlaDecodeFwdInitializer(Initializer):
                 # the workload's dtype, None for one not passed; not written, its first
                 dtype[name] = written.dtype if isinstance(written, TensorValue) else arg.dtypes[0]
         generator = torch.Generator(device=torch.get_default_device()).manual_seed(seed)
-        # as large as the fullest step's requests need, and no smaller than what a timing rotates through
         entry_bytes = d_qk * torch.empty(0, dtype=dtype["kv_buffer"]).element_size()
-        pages = max(
-            max(sum(kv for _, kv in step) for _, _, step in steps),
-            -(-ROTATING_BUFFER_MB * 2**20 // entry_bytes),
-        )
-        cache = torch.randn(pages, 1, 1, d_qk, generator=generator).to(dtype["kv_buffer"])
+        fullest = max(sum(kv for _, kv in step) for _, _, step in steps)
         groups = []
-        for trace, topk, step in steps:
-            seen = [kv - q + 1 + t for q, kv in step for t in range(q)]
-            if min(seen) < 1:
-                raise ValueError(f"{trace}: {step}: a request's kv is at least its q")
-            n_tokens = len(seen)
-            if n_tokens > MAX_ROWS:
-                raise ValueError(f"{trace}: a step of {n_tokens} rows, more than vLLM batches, {MAX_ROWS}")
-            lengths = torch.tensor(seen, dtype=torch.int32).clamp(max=topk)
-            # a request's entries, no entry two requests'; its tokens read the same, each the first it sees
-            drawn = torch.randperm(pages, generator=generator, device=generator.device, dtype=torch.int32)
-            lists, start = [], 0
-            for q, kv in step:
-                entries = drawn[start : start + min(kv, topk)]
-                start += min(kv, topk)
-                lists += [entries[: min(kv - q + 1 + t, topk)] for t in range(q)]
-            listed = torch.cat(lists)
-            kv_indices = torch.zeros(n_tokens * topk, dtype=torch.int32)  # vLLM's: room for topk a row
-            kv_indices[: listed.shape[0]] = listed
-            inputs = scalars | {
-                "q": torch.randn(n_tokens, heads, d_qk, generator=generator).to(dtype["q"]),
-                "kv_buffer": cache,
-                "o": torch.zeros(n_tokens, heads, d_v, dtype=dtype["o"]),
-                "qo_indptr": torch.arange(n_tokens + 1, dtype=torch.int32),
-                "kv_indptr": torch.nn.functional.pad(lengths.cumsum(0), (1, 0)).to(torch.int32),
-                "kv_indices": kv_indices,
-                "kv_last_page_lens": torch.ones(n_tokens, dtype=torch.int32),
-                "q_scale": torch.ones((), dtype=dtype["q_scale"]),
-                "kv_scale": torch.ones((), dtype=dtype["kv_scale"]),
-            }
-            if dtype["work_meta_data"] is None:
-                inputs |= dict.fromkeys(SCHEDULE)
-            else:
-                inputs |= _schedule(inputs, int(lengths.max()))
-            groups.append({name: inputs[name] for name in self.definition.inputs})
+        for megabytes in CACHES_MB:
+            pages = max(fullest, -(-megabytes * 2**20 // entry_bytes))
+            cache = torch.randn(pages, 1, 1, d_qk, generator=generator).to(dtype["kv_buffer"])
+            for trace, topk, step in steps:
+                seen = [kv - q + 1 + t for q, kv in step for t in range(q)]
+                if min(seen) < 1:
+                    raise ValueError(f"{trace}: {step}: a request's kv is at least its q")
+                n_tokens = len(seen)
+                if n_tokens > MAX_ROWS:
+                    raise ValueError(
+                        f"{trace}: a step of {n_tokens} rows, more than vLLM batches, {MAX_ROWS}"
+                    )
+                lengths = torch.tensor(seen, dtype=torch.int32).clamp(max=topk)
+                # a request's entries, no entry two requests'; its tokens read the same, each the first it
+                # sees
+                drawn = torch.randperm(pages, generator=generator, device=generator.device, dtype=torch.int32)
+                lists, start = [], 0
+                for q, kv in step:
+                    entries = drawn[start : start + min(kv, topk)]
+                    start += min(kv, topk)
+                    lists += [entries[: min(kv - q + 1 + t, topk)] for t in range(q)]
+                listed = torch.cat(lists)
+                kv_indices = torch.zeros(n_tokens * topk, dtype=torch.int32)  # vLLM's: room for topk a row
+                kv_indices[: listed.shape[0]] = listed
+                inputs = scalars | {
+                    "q": torch.randn(n_tokens, heads, d_qk, generator=generator).to(dtype["q"]),
+                    "kv_buffer": cache,
+                    "o": torch.zeros(n_tokens, heads, d_v, dtype=dtype["o"]),
+                    "qo_indptr": torch.arange(n_tokens + 1, dtype=torch.int32),
+                    "kv_indptr": torch.nn.functional.pad(lengths.cumsum(0), (1, 0)).to(torch.int32),
+                    "kv_indices": kv_indices,
+                    "kv_last_page_lens": torch.ones(n_tokens, dtype=torch.int32),
+                    "q_scale": torch.ones((), dtype=dtype["q_scale"]),
+                    "kv_scale": torch.ones((), dtype=dtype["kv_scale"]),
+                }
+                if dtype["work_meta_data"] is None:
+                    inputs |= dict.fromkeys(SCHEDULE)
+                else:
+                    inputs |= _schedule(inputs, int(lengths.max()))
+                groups.append({name: inputs[name] for name in self.definition.inputs})
         return groups
 
 
