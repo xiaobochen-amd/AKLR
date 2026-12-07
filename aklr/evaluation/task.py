@@ -24,9 +24,15 @@ class Task(ABC):
         return self.name in REQUIRED
 
     @abstractmethod
-    def run(self, kernels: list[Kernel], devices: list[int], seeds: list[int]) -> dict[str, list[TaskResult]]:
-        """A result per workload of each kernel, by the kernel's id. seeds make the inputs, a group or more
-        each.
+    def run(
+        self,
+        kernels: list[Kernel],
+        operators: dict[str, type[Operator]],
+        devices: list[int],
+        seeds: list[int],
+    ) -> dict[str, list[TaskResult]]:
+        """A result per workload of each kernel, by the kernel's id. operators has each kernel's, by its
+        id; seeds make the inputs, a group or more each.
         """
 
 

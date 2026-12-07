@@ -12,7 +12,6 @@ from aklr.core.operator import Operator, Workload
 from aklr.core.runtime import custom_op
 from aklr.evaluation.parallel import spread
 from aklr.evaluation.task import Task, by_kernel, call, inputs
-from aklr.plugins import find_operator
 
 
 class TorchCompileTask(Task):
@@ -27,12 +26,22 @@ class TorchCompileTask(Task):
 
     name = "torch_compile"
 
-    def run(self, kernels: list[Kernel], devices: list[int], seeds: list[int]) -> dict[str, list[TaskResult]]:
-        return by_kernel(self.name, kernels, spread(functools.partial(_check, seeds=seeds), kernels, devices))
+    def run(
+        self,
+        kernels: list[Kernel],
+        operators: dict[str, type[Operator]],
+        devices: list[int],
+        seeds: list[int],
+    ) -> dict[str, list[TaskResult]]:
+        return by_kernel(
+            self.name,
+            kernels,
+            spread(functools.partial(_check, operators=operators, seeds=seeds), kernels, devices),
+        )
 
 
-def _check(kernel: Kernel, seeds: list[int]) -> list[TaskResult]:
-    operator = find_operator(kernel.operator)
+def _check(kernel: Kernel, operators: dict[str, type[Operator]], seeds: list[int]) -> list[TaskResult]:
+    operator = operators[kernel.id]
     function = build(kernel)
     try:
         op = custom_op(operator, function, f"{operator.name}_{kernel.id}")

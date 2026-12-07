@@ -2,18 +2,21 @@
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
 import hashlib
+import importlib
 import inspect
 import json
 import random
+import sys
 from pathlib import Path
+from types import ModuleType
 
 import aklr.plugins
 from aklr.core.kernel import Kernel, Result, Results, TaskResult
 from aklr.core.logger import logger
+from aklr.core.operator import Operator
 from aklr.core.platform.device import arch, machine
 from aklr.core.platform.versions import unmet
 from aklr.evaluation.task import Task
-from aklr.plugins import find_operator
 
 
 def kernel_files(given: list[Path] | None) -> list[Path]:
@@ -31,11 +34,14 @@ def evaluate(
     """Each kernel's results, the kernels in the files at paths that can be tested here put through tasks.
     repeats seeds are drawn from seed, each making a group of inputs or more per workload.
     """
-    kernels = _testable_kernels(paths, devices[0])
-    traces = {kernel.id: _trace_hashes(kernel) for kernel in kernels}  # first: a missing trace fails here
+    read = [_read_kernel(path) for path in paths]
+    operators = {kernel.id: operator for kernel, operator in read}
+    kernels = _testable_kernels([kernel for kernel, _ in read], operators, devices[0])
+    # first: a missing trace fails here
+    traces = {kernel.id: _trace_hashes(kernel, operators[kernel.id]) for kernel in kernels}
     draw = random.Random(seed)
     seeds = [draw.randrange(2**63) for _ in range(repeats)]
-    task_results = _run(tasks, kernels, devices, seeds)
+    task_results = _run(tasks, kernels, operators, devices, seeds)
     return [
         Results(
             kernel=kernel.id,
@@ -53,17 +59,18 @@ def evaluate(
     ]
 
 
-def _testable_kernels(paths: list[Path], device: int) -> list[Kernel]:
-    """The kernels in the files at paths, but those for another arch than device's, or whose requires, or
-    their operators', the installed libraries miss: a warning says why each is left out.
+def _testable_kernels(
+    kernels: list[Kernel], operators: dict[str, type[Operator]], device: int
+) -> list[Kernel]:
+    """The kernels, but those for another arch than device's, or whose requires, or their operators', the
+    installed libraries miss: a warning says why each is left out.
     """
-    kernels = [_read_kernel(path) for path in paths]
     if len({kernel.id for kernel in kernels}) < len(kernels):
         raise ValueError("a kernel is given twice")
     device_arch = arch(device)
     testable = []
     for kernel in kernels:
-        reasons = unmet(find_operator(kernel.operator).requires) + unmet(kernel.requires)
+        reasons = unmet(operators[kernel.id].requires) + unmet(kernel.requires)
         if kernel.arch != device_arch:
             reasons.append(f"it is for {kernel.arch}, the device is {device_arch}")
         if reasons:
@@ -75,22 +82,54 @@ def _testable_kernels(paths: list[Path], device: int) -> list[Kernel]:
     return testable
 
 
-def _read_kernel(path: Path) -> Kernel:
+def _read_kernel(path: Path) -> tuple[Kernel, type[Operator]]:
+    """The kernel in the file at path, and its operator: the one the file names, defined in the operator.py
+    of the operator's directory, whose impls/ the file is in.
+    """
     data = json.loads(path.read_text())
-    return Kernel.from_json(path.stem, find_operator(data["operator"]), data)
+    operator_file = path.resolve().parent.parent / "operator.py"
+    if not operator_file.is_file():
+        raise ValueError(f"{path} is not in an operator's impls/: there is no {operator_file}")
+    module = _imported(operator_file)
+    for value in vars(module).values():  # the operators defined in it, as aklr.plugins takes them
+        if isinstance(value, type) and issubclass(value, Operator) and value.__module__ == module.__name__:
+            if getattr(value, "name", None) == data["operator"]:
+                return Kernel.from_json(path.stem, value, data), value
+    raise ValueError(f"{path} is a kernel of {data['operator']}, which {operator_file} does not define")
 
 
-def _trace_hashes(kernel: Kernel) -> dict[str, str]:
+def _imported(file: Path) -> ModuleType:
+    """The module the file is, imported by its name from the outermost package it is in, its own directory
+    counting as one: aklr.plugins.aiter.gemm.operator, or, of a directory elsewhere, <directory>.operator.
+    The processes tasks start import it by that name too, being given this one's sys.path.
+    """
+    package = file.parent
+    while (package.parent / "__init__.py").exists():
+        package = package.parent
+    if str(package.parent) not in sys.path:
+        sys.path.append(str(package.parent))
+    name = ".".join(file.relative_to(package.parent).with_suffix("").parts)
+    module = importlib.import_module(name)
+    if Path(inspect.getfile(module)).resolve() != file:
+        raise ValueError(f"{file} cannot be imported: {name} is {inspect.getfile(module)}")
+    return module
+
+
+def _trace_hashes(kernel: Kernel, operator: type[Operator]) -> dict[str, str]:
     """sha256 of each trace file the kernel's workloads name, by its path in the operator's directory: a trace
     changed, the workloads tested at it are to be tested again. The runtime does not look at them.
     """
-    directory = Path(inspect.getfile(find_operator(kernel.operator))).parent
+    directory = Path(inspect.getfile(operator)).parent
     traces = sorted({trace for workload in kernel.workloads for trace in workload.traces})
     return {trace: hashlib.sha256((directory / trace).read_bytes()).hexdigest() for trace in traces}
 
 
 def _run(
-    tasks: list[Task], kernels: list[Kernel], devices: list[int], seeds: list[int]
+    tasks: list[Task],
+    kernels: list[Kernel],
+    operators: dict[str, type[Operator]],
+    devices: list[int],
+    seeds: list[int],
 ) -> dict[str, list[list[TaskResult]]]:
     """The tasks one after another, each over all the kernels before the next; a kernel that fails a task
     that must pass goes through no more. By kernel id, each workload's results, one per task it went through.
@@ -102,7 +141,7 @@ def _run(
     for task in tasks:
         if not testing:
             break
-        results = task.run(testing, devices, seeds)
+        results = task.run(testing, operators, devices, seeds)
         for kernel in testing:
             for workload_results, result in zip(task_results[kernel.id], results[kernel.id], strict=True):
                 workload_results.append(result)

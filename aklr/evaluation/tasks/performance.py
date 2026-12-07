@@ -10,7 +10,6 @@ from aklr.core.kernel import Kernel, TaskResult, build
 from aklr.core.operator import Operator, Workload
 from aklr.evaluation.parallel import spread
 from aklr.evaluation.task import Task, by_kernel, inputs
-from aklr.plugins import find_operator
 
 PROFILES = 5  # of the kernel and of the baseline, in turn, on each group of inputs
 
@@ -25,12 +24,22 @@ class PerformanceTask(Task):
 
     name = "performance"
 
-    def run(self, kernels: list[Kernel], devices: list[int], seeds: list[int]) -> dict[str, list[TaskResult]]:
-        return by_kernel(self.name, kernels, spread(functools.partial(_time, seeds=seeds), kernels, devices))
+    def run(
+        self,
+        kernels: list[Kernel],
+        operators: dict[str, type[Operator]],
+        devices: list[int],
+        seeds: list[int],
+    ) -> dict[str, list[TaskResult]]:
+        return by_kernel(
+            self.name,
+            kernels,
+            spread(functools.partial(_time, operators=operators, seeds=seeds), kernels, devices),
+        )
 
 
-def _time(kernel: Kernel, seeds: list[int]) -> list[TaskResult]:
-    operator = find_operator(kernel.operator)
+def _time(kernel: Kernel, operators: dict[str, type[Operator]], seeds: list[int]) -> list[TaskResult]:
+    operator = operators[kernel.id]
     function = build(kernel)
     return [_time_workload(operator, function, workload, seeds) for workload in kernel.workloads]
 

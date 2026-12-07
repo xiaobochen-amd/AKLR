@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
-"""The engines' plugins, and every operator defined under them by name: evaluation looks up a kernel file's
-operator here, the aiter plugin the operators it serves.
+"""The engines' plugins, and every operator defined under them by name, where the aiter plugin looks up the
+operators it serves.
 """
 
 import functools
@@ -11,14 +11,6 @@ import pkgutil
 from collections.abc import Iterator
 
 from aklr.core.operator import Operator
-
-
-def find_operator(name: str) -> type[Operator]:
-    """The operator of this name (source.name@version), as a kernel file names it."""
-    operators = all_operators()
-    if name not in operators:
-        raise ValueError(f"no operator is named {name}")
-    return operators[name]
 
 
 @functools.cache

@@ -9,7 +9,6 @@ from aklr.core.kernel import Kernel, TaskResult, build
 from aklr.core.operator import Operator, Tensor, Workload
 from aklr.evaluation.parallel import spread
 from aklr.evaluation.task import Task, by_kernel, call, inputs
-from aklr.plugins import find_operator
 
 
 class CorrectnessTask(Task):
@@ -20,10 +19,20 @@ class CorrectnessTask(Task):
 
     name = "correctness"
 
-    def run(self, kernels: list[Kernel], devices: list[int], seeds: list[int]) -> dict[str, list[TaskResult]]:
-        for operator in {find_operator(kernel.operator) for kernel in kernels}:
+    def run(
+        self,
+        kernels: list[Kernel],
+        operators: dict[str, type[Operator]],
+        devices: list[int],
+        seeds: list[int],
+    ) -> dict[str, list[TaskResult]]:
+        for operator in {operators[kernel.id] for kernel in kernels}:
             _check_criteria(operator)
-        return by_kernel(self.name, kernels, spread(functools.partial(_check, seeds=seeds), kernels, devices))
+        return by_kernel(
+            self.name,
+            kernels,
+            spread(functools.partial(_check, operators=operators, seeds=seeds), kernels, devices),
+        )
 
 
 def _check_criteria(operator: type[Operator]) -> None:
@@ -43,8 +52,8 @@ def _check_criteria(operator: type[Operator]) -> None:
         )
 
 
-def _check(kernel: Kernel, seeds: list[int]) -> list[TaskResult]:
-    operator = find_operator(kernel.operator)
+def _check(kernel: Kernel, operators: dict[str, type[Operator]], seeds: list[int]) -> list[TaskResult]:
+    operator = operators[kernel.id]
     function = build(kernel)
     return [_check_workload(operator, function, workload, seeds) for workload in kernel.workloads]
 

@@ -52,8 +52,8 @@ python -m aklr evaluate \
 
 ## 代码
 
-- `runner.py`：去掉架构、版本对不上的 kernel，算 trace 文件的哈希，按顺序跑 task，去掉没通过的 kernel，写出结果和报告。算子按名字找（`aklr/plugins/__init__.py` 的 `find_operator`）。
-- `task.py`：task 的基类：拿到要测的 kernel、卡、种子，交出每条 workload 的结果。
+- `runner.py`：去掉架构、版本对不上的 kernel，算 trace 文件的哈希，按顺序跑 task，去掉没通过的 kernel，写出结果和报告。算子到 kernel 文件旁边找：kernel 文件在算子目录的 `impls/` 下，算子就是这个目录的 `operator.py` 里名字对得上的那个。
+- `task.py`：task 的基类：拿到要测的 kernel、它们的算子、卡、种子，交出每条 workload 的结果。
 - `tasks/`：每个 task 一个文件。
 - `parallel.py`：把任务分到各张卡上，每个任务一个新进程；报错或进程退出都记为失败。现在只支持单卡。
 - `report.py`：写结果文件和报告。
