@@ -3,6 +3,10 @@
 
 """select and api: which kernel a call is given, of those in the operator's directory."""
 
+import inspect
+import json
+from pathlib import Path
+
 import pytest
 import torch
 
@@ -90,6 +94,15 @@ def test_a_kernel_for_another_arch_or_library_version_is_not_used(operator, chan
     kernel = kernel_file([workload(4)]) | change
     write(operator, "000000a1", kernel, results_file(operator, "000000a1", kernel, speedups=[2.0]))
     assert picked(operator, *call(4)) is None
+
+
+def test_a_kernel_file_in_another_archs_directory_is_refused(operator):
+    kernel = kernel_file([workload(4)])
+    write(operator, "000000a1", kernel, results=None)
+    path = Path(inspect.getfile(operator)).parent / "impls" / kernel["arch"] / "000000a1.json"
+    path.write_text(json.dumps(kernel | {"arch": "gfx000"}))
+    with pytest.raises(ValueError, match="gfx000"):
+        select(operator, call(4), {})
 
 
 def test_an_operator_whose_requires_are_unmet_has_no_kernel(operator):

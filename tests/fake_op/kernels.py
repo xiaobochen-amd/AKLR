@@ -70,15 +70,16 @@ def results_file(operator: type[Operator], kernel_id: str, kernel: dict, speedup
 
 
 def write(operator: type[Operator], kernel_id: str, kernel: dict, results: dict | None) -> None:
-    """The two files where the framework reads them: impls/ and results/ beside the file defining the
-    operator. No results file where results is None.
+    """The two files where the framework reads them: impls/<arch>/ and results/<arch>/ beside the file
+    defining the operator, arch the kernel's. No results file where results is None.
     """
     directory = Path(inspect.getfile(operator)).parent
-    (directory / "impls").mkdir(exist_ok=True)
-    (directory / "impls" / f"{kernel_id}.json").write_text(json.dumps(kernel))
+    impls, results_directory = directory / "impls" / kernel["arch"], directory / "results" / kernel["arch"]
+    impls.mkdir(parents=True, exist_ok=True)
+    (impls / f"{kernel_id}.json").write_text(json.dumps(kernel))
     if results is not None:
-        (directory / "results").mkdir(exist_ok=True)
-        (directory / "results" / f"{kernel_id}.results.json").write_text(json.dumps(results))
+        results_directory.mkdir(parents=True, exist_ok=True)
+        (results_directory / f"{kernel_id}.results.json").write_text(json.dumps(results))
 
 
 def add(operator: type[Operator], kernel_id: str, workloads: list[dict], speedups: list[float]) -> None:

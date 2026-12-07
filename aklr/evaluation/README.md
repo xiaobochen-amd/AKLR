@@ -17,7 +17,7 @@ python -m aklr evaluate \
 | 参数 | 意思 |
 |---|---|
 | `--tasks` | 跑哪些 task，按写的顺序跑，默认全部 |
-| `--kernels` | kernel 文件，或目录（测目录下所有 `*.json`）；不写就测 `aklr/plugins` 下所有算子的 `impls/*.json`。kernel 文件必须在算子目录的 `impls/` 下，算子从旁边的 `operator.py` 里找 |
+| `--kernels` | kernel 文件，或目录（测目录下每一层的 `*.json`）；不写就测 `aklr/plugins` 下所有算子给本机架构的 kernel（`impls/<本机架构>/*.json`）。kernel 文件必须在算子目录的 `impls/<架构>/` 下，架构和文件里写的一样；算子从算子目录的 `operator.py` 里找 |
 | `--devices` | 用哪几张卡，默认全部 |
 | `--seed` | 种子，默认 0 |
 | `--repeats` | 几个种子，默认 1，CI 用 3。每个种子给每条 workload 造一组输入；有范围的 workload，trace 上每个点各造一组 |
@@ -43,7 +43,7 @@ python -m aklr evaluate \
 
 ## 怎么跑
 
-- 开跑前先查：kernel 写的架构和本机不一样，或者 kernel 和它的算子写的 `requires` 本机装的库不满足，这个 kernel 就不测，打印原因；一个都不剩就报错退出。只跑 static_check 时不查，所有 kernel 都测，没有 GPU 也行。
+- 开跑前先查：`--kernels` 给的 kernel 不是本机架构的，或者 kernel 和它的算子写的 `requires` 本机装的库不满足，这个 kernel 就不测，打印原因；一个都不剩就报错退出。只跑 static_check 时不查，所有架构的 kernel 都测，没有 GPU 也行。
 - task 按 `--tasks` 的顺序一个接一个跑：一个 task 测完所有 kernel，下一个才开始。
 - 用 GPU 的 task 把 kernel 分到各张卡上并行，每个 kernel 一个新进程；报错或进程退出，记为这个 kernel 没通过。现在只支持单卡算子。
 - 一个 kernel 在必须通过的 task 上有任何一条 workload 没通过，后面的 task 不再测它。
@@ -53,7 +53,7 @@ python -m aklr evaluate \
 每个 kernel 两个文件，写在 `--out` 下，编号和 kernel 文件相同：
 
 - `<编号>.report.txt`：报告，同时打印出来。每条 workload 一行：各 task 过没过、快多少、合不合格；没通过的原因写在下面。
-- `<编号>.results.json`：结果文件。运行时读的是算子目录下 `results/` 里的那份，只有 CI 能写。里面记着 kernel 代码和 trace 文件的哈希：代码变了，运行时不用这份结果；trace 变了，要重测。
+- `<编号>.results.json`：结果文件。运行时读的是算子目录下 `results/<架构>/` 里的那份，只有 CI 能写。里面记着 kernel 代码和 trace 文件的哈希：代码变了，运行时不用这份结果；trace 变了，要重测。
 
 ## 合格
 

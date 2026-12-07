@@ -68,7 +68,7 @@ class Result:
 
 @dataclass(frozen=True, kw_only=True)
 class Results:
-    """A kernel's results file, results/<id>.results.json, which evaluation writes and the runtime reads:
+    """A kernel's results file, results/<arch>/<id>.results.json, which evaluation writes and the runtime reads:
     the arch and machine they were measured on (the runtime goes by the arch alone), the seed and the groups
     of inputs drawn from it per workload, the hashes telling whether they still hold (the trace files' by
     path), and a result per workload.

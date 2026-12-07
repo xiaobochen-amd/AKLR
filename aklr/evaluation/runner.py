@@ -19,13 +19,14 @@ from aklr.core.platform.versions import unmet
 from aklr.evaluation.task import Task
 
 
-def kernel_files(given: list[Path] | None) -> list[Path]:
-    """The kernel files given, a directory standing for its *.json; none given, every kernel's: impls/*.json
-    in the operators' directories under aklr/plugins.
+def kernel_files(given: list[Path] | None, device_arch: str | None) -> list[Path]:
+    """The kernel files given, a directory standing for the *.json under it; none given, every kernel's for
+    device_arch, or for any arch where it is None: impls/<arch>/*.json in the operators' directories under
+    aklr/plugins.
     """
     if not given:
-        return sorted(Path(aklr.plugins.__file__).parent.glob("**/impls/*.json"))
-    return [file for path in given for file in (sorted(path.glob("*.json")) if path.is_dir() else [path])]
+        return sorted(Path(aklr.plugins.__file__).parent.glob(f"**/impls/{device_arch or '*'}/*.json"))
+    return [file for path in given for file in (sorted(path.rglob("*.json")) if path.is_dir() else [path])]
 
 
 def evaluate(
@@ -88,17 +89,23 @@ def _testable_kernels(
 
 def _read_kernel(path: Path) -> tuple[Kernel, type[Operator]]:
     """The kernel in the file at path, and its operator: the one the file names, defined in the operator.py
-    of the operator's directory, whose impls/ the file is in.
+    of the operator's directory, in whose impls/<arch>/ the file is, arch the kernel's.
     """
     data = json.loads(path.read_text())
-    operator_file = path.resolve().parent.parent / "operator.py"
+    directory = path.resolve().parent
+    operator_file = directory.parent.parent / "operator.py"
     if not operator_file.is_file():
-        raise ValueError(f"{path} is not in an operator's impls/: there is no {operator_file}")
+        raise ValueError(f"{path} is not in an operator's impls/<arch>/: there is no {operator_file}")
     module = _imported(operator_file)
     for value in vars(module).values():  # the operators defined in it, as aklr.plugins takes them
         if isinstance(value, type) and issubclass(value, Operator) and value.__module__ == module.__name__:
             if getattr(value, "name", None) == data["operator"]:
-                return Kernel.from_json(path.stem, value, data), value
+                kernel = Kernel.from_json(path.stem, value, data)
+                if kernel.arch != directory.name:
+                    raise ValueError(
+                        f"{path}: the kernel is for {kernel.arch}, its directory for {directory.name}"
+                    )
+                return kernel, value
     raise ValueError(f"{path} is a kernel of {data['operator']}, which {operator_file} does not define")
 
 
