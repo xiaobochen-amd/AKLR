@@ -28,7 +28,7 @@ class Choice:
 
 _tables: dict[tuple[type[Operator], torch.device], tuple[Row, ...]] = {}  # read the first time asked
 _chosen: dict[tuple[type[Operator], tuple[Any, ...]], Choice | None] = {}  # by operator and fingerprint
-_runs: dict[str, Callable[..., Any]] = {}  # kernel id -> its one function, built on its first call
+_runs: dict[str, Callable[..., Any]] = {}  # a kernel's code hash -> its function, built on its first call
 
 
 def api(operator: type[Operator], fallback: Callable[..., Any]) -> Callable[..., Any]:
@@ -143,9 +143,10 @@ def _choose(operator: type[Operator], call: dict[str, Any], device: torch.device
     if not rows:
         return None
     kernel = max(rows, key=lambda row: row.speedup).kernel
-    if kernel.id not in _runs:
-        _runs[kernel.id] = _built_on_first_call(kernel)
-    return Choice(kernel=kernel, run=_runs[kernel.id])
+    code_hash = kernel.code_hash()  # not its id: two kernels may have one
+    if code_hash not in _runs:
+        _runs[code_hash] = _built_on_first_call(kernel)
+    return Choice(kernel=kernel, run=_runs[code_hash])
 
 
 def _device(call: dict[str, Any]) -> torch.device:

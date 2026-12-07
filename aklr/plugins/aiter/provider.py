@@ -36,7 +36,7 @@ class Provider:
         self.op_versions: dict[str, set[int]] = {}
         for function, version in self.operators:
             self.op_versions.setdefault(function, set()).add(version)
-        self._candidates: dict[str, plugin.KernelCandidate] = {}  # kernel id -> what aiter is given
+        self._candidates: dict[tuple[str, Any], plugin.KernelCandidate] = {}  # by kernel id and function
 
     def select(self, op: plugin.Op, args: tuple[Any, ...], kwargs: Mapping[str, Any]) -> Any:
         """The kernel AKLR picks for this call, as aiter takes it, or None for aiter to run its own."""
@@ -44,14 +44,15 @@ class Provider:
         if choice is None:
             return None
         kernel = choice.kernel
-        if kernel.id not in self._candidates:  # made once: the code hash takes some 8 us
-            self._candidates[kernel.id] = plugin.KernelCandidate(
+        key = (kernel.id, choice.run)  # not its id alone: two kernels may have one
+        if key not in self._candidates:  # made once: the code hash takes some 8 us
+            self._candidates[key] = plugin.KernelCandidate(
                 provider=self.name,
                 kernel_id=kernel.id,
                 artifact_digest=f"aklr:{kernel.code_hash()}",
                 run=choice.run,
             )
-        return self._candidates[kernel.id]
+        return self._candidates[key]
 
 
 def _function_and_version(name: str) -> tuple[str, int]:
