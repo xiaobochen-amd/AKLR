@@ -31,7 +31,7 @@ def test_kernels_go_through_the_tasks_and_the_runtime_uses_the_one_that_qualifie
     right, wrong = evaluated  # the kernel for another arch is left out
     assert [task.task for task in right.results[0].tasks] == list(TASKS)  # every task, in their order
     assert qualified(right.results[0])
-    assert [task.task for task in wrong.results[0].tasks] == ["correctness"]  # failed, so tested no further
+    assert [task.task for task in wrong.results[0].tasks] == ["static_check", "correctness"]  # and no further
     assert not qualified(wrong.results[0])
 
     for results in evaluated:
@@ -42,6 +42,14 @@ def test_kernels_go_through_the_tasks_and_the_runtime_uses_the_one_that_qualifie
     choice = select(operator, (a, b), {})
     assert choice.kernel.id == "000000b1"
     assert torch.equal(choice.run(a, b), a + b)
+
+
+def test_static_check_alone_needs_no_gpu_and_leaves_no_kernel_out(operator):
+    write(operator, "000000b1", kernel_file([workload(4)]) | {"arch": "gfx000"}, results=None)
+    path = Path(inspect.getfile(operator)).parent / "impls" / "000000b1.json"
+    (results,) = evaluate([path], [TASKS["static_check"]], devices=[], seed=0, repeats=1)
+    assert results.results[0].tasks[0].passed
+    assert (results.arch, results.machine) == ("gfx000", "")
 
 
 def test_a_kernel_file_outside_an_operators_directory_is_refused(tmp_path):

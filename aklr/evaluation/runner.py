@@ -32,11 +32,17 @@ def evaluate(
     paths: list[Path], tasks: list[Task], devices: list[int], seed: int, repeats: int
 ) -> list[Results]:
     """Each kernel's results, the kernels in the files at paths that can be tested here put through tasks.
-    repeats seeds are drawn from seed, each making a group of inputs or more per workload.
+    repeats seeds are drawn from seed, each making a group of inputs or more per workload. Where no task
+    needs a GPU, as static_check alone, devices may be empty, and every kernel is checked.
     """
     read = [_read_kernel(path) for path in paths]
     operators = {kernel.id: operator for kernel, operator in read}
-    kernels = _testable_kernels([kernel for kernel, _ in read], operators, devices[0])
+    kernels = [kernel for kernel, _ in read]
+    if len({kernel.id for kernel in kernels}) < len(kernels):
+        raise ValueError("a kernel is given twice")
+    on_gpu = any(task.needs_gpu for task in tasks)
+    if on_gpu:
+        kernels = _testable_kernels(kernels, operators, devices[0])
     # first: a missing trace fails here
     traces = {kernel.id: _trace_hashes(kernel, operators[kernel.id]) for kernel in kernels}
     draw = random.Random(seed)
@@ -45,8 +51,8 @@ def evaluate(
     return [
         Results(
             kernel=kernel.id,
-            arch=arch(devices[0]),
-            machine=machine(devices[0]),
+            arch=kernel.arch,  # the device's too: a kernel for another arch is not tested on it
+            machine=machine(devices[0]) if on_gpu else "",
             seed=seed,
             repeats=repeats,
             hashes={"kernel": kernel.code_hash(), "traces": traces[kernel.id]},
@@ -65,8 +71,6 @@ def _testable_kernels(
     """The kernels, but those for another arch than device's, or whose requires, or their operators', the
     installed libraries miss: a warning says why each is left out.
     """
-    if len({kernel.id for kernel in kernels}) < len(kernels):
-        raise ValueError("a kernel is given twice")
     device_arch = arch(device)
     testable = []
     for kernel in kernels:

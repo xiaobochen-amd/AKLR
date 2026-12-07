@@ -52,9 +52,11 @@ pip3 install git+https://github.com/ROCm/aiter.git@v0.1.30
 
 ## CICD
 
+PR 上按顺序跑，前一步过了才跑后一步：lint → 静态检查 → tests → eval（aiter、sglang、vllm 三个任务并行）。
+
 | 什么时候 | 跑什么 |
 |---|---|
-| 每个 PR | lint；tests；eval 的静态检查 |
+| 每个 PR | lint；静态检查；tests |
 | PR 打 `ci:eval` | eval：测 kernel |
 | PR 打 `ci:e2e` | 待定 |
 | 合入后 | eval，CI 把成绩写回 |

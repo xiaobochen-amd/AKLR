@@ -6,6 +6,7 @@
 import pytest
 import torch
 
+from aklr.core.kernel.result import REQUIRED
 from aklr.core.operator import Operator
 from aklr.core.runtime import api, select
 from tests.fake_op.kernels import add, call, kernel_file, results_file, workload, write
@@ -56,7 +57,7 @@ def test_a_kernel_is_used_only_on_the_workloads_it_is_qualified_on(operator):
     assert picked(operator, *call(5)) is None
 
 
-@pytest.mark.parametrize("task", ["correctness", "cudagraph", "torch_compile"])
+@pytest.mark.parametrize("task", REQUIRED)
 @pytest.mark.parametrize("outcome", ["failed", "not run"])
 def test_a_task_that_must_pass_failed_or_not_run_disqualifies(operator, task, outcome):
     kernel = kernel_file([workload(4)])

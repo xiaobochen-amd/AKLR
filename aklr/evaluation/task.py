@@ -17,6 +17,7 @@ class Task(ABC):
     """
 
     name: ClassVar[str]
+    needs_gpu: ClassVar[bool] = True  # False for a task that runs no kernel
 
     @property
     def required(self) -> bool:

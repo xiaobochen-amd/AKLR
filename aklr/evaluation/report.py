@@ -30,7 +30,7 @@ def report(results: Results) -> str:
     names = dict.fromkeys(name for inputs in shown for name in inputs)
     differ = [name for name in names if len({inputs.get(name) for inputs in shown}) > 1]
     lines = [
-        f"kernel {results.kernel} on {results.arch} ({results.machine}), seed {results.seed},"
+        f"kernel {results.kernel} on {results.arch} ({results.machine or 'no GPU'}), seed {results.seed},"
         f" repeats {results.repeats}"
     ]
     for result, inputs in zip(results.results, shown, strict=True):
