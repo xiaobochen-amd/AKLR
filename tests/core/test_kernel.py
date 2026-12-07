@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
+
+"""A kernel file, its results file, whether a result qualifies, and building a kernel."""
+
+import pytest
+import torch
+
+from aklr.core.kernel import Kernel, Results, build, qualified, speedup
+from tests.fake_op.kernels import SOURCE, call, kernel_file, results_file, workload
+
+
+def test_a_kernel_file_is_read_and_written_back(operator):
+    data = kernel_file([workload(4), workload((1, 16))])
+    assert Kernel.from_json("000000a1", operator, data).to_json() == data
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"operator": "fake.other@1"},
+        {"description": ""},
+        {"authors": "someone"},  # not a list
+        {"arch": "MI355X"},  # a machine, not an architecture
+        {"workloads": []},
+        {"language": "c"},
+        {"requires": {}},  # no version of its language's library
+        {"requires": {"triton": "3.8 or so"}},
+        {"entry": "other.py::run"},  # not among its sources
+        {"sources": {"../kernel.py": SOURCE}},  # outside the kernel
+    ],
+)
+def test_a_kernel_file_written_wrong_is_refused(operator, change):
+    with pytest.raises(ValueError):
+        Kernel.from_json("000000a1", operator, kernel_file([workload(4)]) | change)
+
+
+def test_an_id_that_is_not_8_hex_digits_is_refused(operator):
+    with pytest.raises(ValueError, match="8 hex digits"):
+        Kernel.from_json("a1", operator, kernel_file([workload(4)]))
+
+
+def test_the_code_hash_is_of_the_code_and_not_of_the_workloads(operator):
+    kernel = Kernel.from_json("000000a1", operator, kernel_file([workload(4)]))
+    more = Kernel.from_json("000000a1", operator, kernel_file([workload(4), workload(5)]))
+    other = Kernel.from_json("000000a1", operator, kernel_file([workload(4)], source=SOURCE + "#\n"))
+    assert more.code_hash() == kernel.code_hash()
+    assert other.code_hash() != kernel.code_hash()
+
+
+def test_a_results_file_is_read_and_written_back(operator):
+    data = results_file(operator, "000000a1", kernel_file([workload(4), workload(5)]), speedups=[2.0, 1.0])
+    assert Results.from_json(operator, data).to_json() == data
+
+
+def test_a_result_qualifies_where_every_task_that_must_pass_did_and_it_is_1_05_times_as_fast(operator):
+    data = results_file(
+        operator, "000000a1", kernel_file([workload(m) for m in (1, 2, 3, 4)]), [1.05, 1.04, 2.0, 2.0]
+    )
+    data["results"][2]["tasks"][0]["passed"] = False  # a task that must pass failed
+    del data["results"][3]["tasks"][-1]  # not timed
+    results = Results.from_json(operator, data).results
+    assert [qualified(result) for result in results] == [True, False, False, False]
+    assert [speedup(result) for result in results] == [1.05, 1.04, 2.0, None]
+
+
+def test_a_kernel_is_built_into_a_function_called_as_the_operators(operator, kernel_cache):
+    kernel = Kernel.from_json("000000a1", operator, kernel_file([workload(4)]))
+    a, b = call(4)
+    assert torch.equal(build(kernel)(a, b), a + b)
+    assert torch.equal(build(kernel)(a, b, negate=True), -(a + b))
+    built = kernel_cache / kernel.code_hash()[:16]  # a directory named after its code
+    assert (built / "kernel.py").read_text() == SOURCE

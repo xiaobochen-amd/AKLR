@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
+
+import importlib
+import shutil
+import sys
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from aklr.core.operator import Operator
+
+OPERATOR_FILE = Path(__file__).parent / "fake_op" / "operator.py"
+
+
+@pytest.fixture(autouse=True)
+def kernel_cache(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The directory kernels are built into: the test's own, not the user's cache."""
+    directory = tmp_path_factory.mktemp("kernels")
+    monkeypatch.setenv("AKLR_KERNEL_CACHE_DIR", str(directory))
+    return directory
+
+
+@pytest.fixture
+def operator(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[type[Operator]]:
+    """The made-up operator, defined in a copy of its file in the test's own empty directory, which is
+    so the operator's directory: its kernels and results are put there.
+    """
+    shutil.copy(OPERATOR_FILE, tmp_path)
+    monkeypatch.syspath_prepend(tmp_path.parent)
+    yield importlib.import_module(f"{tmp_path.name}.operator").Sum
+    del sys.modules[f"{tmp_path.name}.operator"], sys.modules[tmp_path.name]
