@@ -8,7 +8,7 @@ import torch
 from aklr.core.operator import Reference
 from aklr.core.operator.criteria import FP32_TOLERANCE, SNRCriterion
 
-CHUNK_VALUES = 2**27  # float64 values of KV gathered at once: 1 GB
+CHUNK_VALUES = 2**28  # fp32 values of KV gathered at once: 1 GB
 
 # aiter's own kernel against this reference (MI355X, 0.1.30): 37.5 to 38.5 dB on 34 steps of the AgentX
 # trace, every row 2048 KV, no element of o beyond 1%; 36 to 41 dB on rows of 1 to 18 KV, 5 to 8% of o
@@ -18,7 +18,7 @@ O_SNR = SNRCriterion(min_db=30)
 
 class MlaDecodeFwdReference(Reference):
     """o[i, h] = softmax(sm_scale * q[i, h] @ kv_i.T) @ kv_i[:, :d_v], kv_i the KV entries of row i, in
-    float64. The schedule and the switches the definition takes at one value change nothing of it; logits
+    fp32. The schedule and the switches the definition takes at one value change nothing of it; logits
     and lse are not asked for, so None.
     """
 
@@ -50,8 +50,8 @@ class MlaDecodeFwdReference(Reference):
         for rows in torch.arange(q.shape[0], device=q.device).split(rows_at_once):
             listed = position < lengths[rows, None]  # [rows, longest]: whether the row has that many
             numbers = kv_indices[(starts[rows, None] + position).clamp(max=kv_indices.shape[0] - 1)]
-            kv = entries[numbers.long()].double() * kv_scale.double()  # [rows, longest, d_qk]
-            scores = sm_scale * torch.einsum("rhd,rld->rhl", q[rows].double() * q_scale.double(), kv)
+            kv = entries[numbers.long()].float() * kv_scale  # [rows, longest, d_qk]
+            scores = sm_scale * torch.einsum("rhd,rld->rhl", q[rows].float() * q_scale, kv)
             weights = scores.masked_fill(~listed[:, None, :], float("-inf")).softmax(dim=-1)
             # a row with no KV is not defined: aiter leaves its o as it was with its schedule, zeros it
             # without; zeros here, and the Initializer makes none
