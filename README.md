@@ -37,6 +37,7 @@ pip3 install git+https://github.com/ROCm/aiter.git@v0.1.30
 | `AKLR_LOG_LEVEL` | 日志级别，比如 `INFO` | `WARNING` |
 | `AKLR_PLUGIN` | 插件总开关：`0` 全关；`1` 时看各插件自己的开关 | `1` |
 | `AKLR_PLUGIN_AITER` | aiter 插件 | `1` |
+| `AKLR_PLUGIN_SGLANG` | sglang 插件里接 sglang 自己函数的部分 | `1` |
 
 # Tests / CICD
 

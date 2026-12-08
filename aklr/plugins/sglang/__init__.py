@@ -6,8 +6,10 @@ sglang.srt.plugins.
 """
 
 from aklr.plugins.aiter import enable_aiter_provider
+from aklr.plugins.sglang import kernels
 
 
 def register() -> None:
-    """Has the aiter functions sglang calls served by AKLR."""
+    """Has the aiter functions sglang calls, and sglang's own kernel functions, served by AKLR."""
     enable_aiter_provider("aklr sglang plugin")
+    kernels.install()
