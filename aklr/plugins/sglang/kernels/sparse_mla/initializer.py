@@ -30,10 +30,10 @@ class SparseMlaFwdInitializer(Initializer):
     MTP has verified in a step do, each the first it sees of them; two requests read none in common. A file
     holds one kind of step, c requests of mtp rows each (traces/glm53.agentx.c2.mtp4.jsonl), and a workload
     names every kind that has its rows. What sglang adds is here, not in the trace: the KV cache, of each
-    size in CACHES_MB that the workload's pages take, all where it writes none, or as large as the fullest
-    step's requests need where that is more, every step a group of inputs in each; a row's list topk long,
-    -1 past its entries; q_nope and q_rope the two parts of one tensor. The workload fixes heads, d_v and
-    d_rope. The queries and the KV cache are N(0, 1); a request's entries are drawn from the whole cache.
+    size in CACHES_MB, or as large as the fullest step's requests need where that is more, every step a
+    group of inputs in each; a row's list topk long, -1 past its entries; q_nope and q_rope the two parts of
+    one tensor. The workload fixes heads, d_v and d_rope. The queries and the KV cache are N(0, 1); a
+    request's entries are drawn from the whole cache.
     """
 
     def generate(self, workload: Workload, seed: int) -> list[dict[str, Any]]:
@@ -64,11 +64,8 @@ class SparseMlaFwdInitializer(Initializer):
         entry_bytes = d_qk * torch.empty(0, dtype=dtype["kv"]).element_size()
         fullest = max(sum(min(kv, topk) for _, kv in step) for _, topk, step in steps)
         groups = []
-        taken = workload.axes.get("pages")
         for megabytes in CACHES_MB:
             pages = max(fullest, -(-megabytes * 2**20 // entry_bytes))
-            if taken is not None and not taken.contains(FixedValue(size=pages)):
-                continue
             cache = torch.randn(pages, 1, d_qk, generator=generator).to(dtype["kv"])
             for trace, topk, step in steps:
                 if min(kv - q for q, kv in step) < 0:
