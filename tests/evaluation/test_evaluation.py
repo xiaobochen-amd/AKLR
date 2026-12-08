@@ -12,7 +12,7 @@ import torch
 
 from aklr.core.kernel import Results, qualified
 from aklr.core.runtime import select
-from aklr.evaluation.report import write as write_results_file
+from aklr.evaluation.report import write_results
 from aklr.evaluation.runner import evaluate, kernel_files
 from aklr.evaluation.tasks import TASKS
 from tests.fake_op.kernels import HEAD, call, kernel_file, workload, write
@@ -35,7 +35,7 @@ def test_kernels_go_through_the_tasks_and_the_runtime_uses_the_one_that_qualifie
     assert not qualified(wrong.results[0])
 
     for results in evaluated:
-        write_results_file(results, directory / "results" / results.arch)
+        write_results(results, directory / "results" / results.arch)
     written = json.loads((directory / "results" / right.arch / "000000b1.results.json").read_text())
     assert Results.from_json(operator, written) == right
     a, b = call(ROWS)

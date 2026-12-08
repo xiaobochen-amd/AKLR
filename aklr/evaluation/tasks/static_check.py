@@ -6,7 +6,7 @@ from collections.abc import Iterator
 
 from aklr.core.kernel import Kernel, TaskResult
 from aklr.core.operator import Operator
-from aklr.evaluation.task import Task
+from aklr.evaluation.tasks.base import Task
 
 # AKLR's own code, and the engines: a kernel calling the function it replaces would be asked for again
 NOT_IMPORTED = ("aklr", "aiter", "sglang", "vllm")
@@ -22,8 +22,8 @@ PROCESS_WIDE_BUILTINS = ("open", "print", "input", "breakpoint", "exit", "quit")
 class StaticCheckTask(Task):
     """What a kernel's Python sources show without being run: that they parse; that the entry is a
     function taking the operator's inputs, by name and in order; that they import neither AKLR nor an
-    engine; and that they leave the process as it was, with no global statement and no call in
-    PROCESS_WIDE. It runs none of the kernel's code and needs no GPU, so it goes first.
+    engine; and that they leave the process as it was, with no global or nonlocal statement and no call
+    in PROCESS_WIDE. It runs none of the kernel's code and needs no GPU, so it goes first.
     """
 
     name = "static_check"

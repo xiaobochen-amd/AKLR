@@ -10,8 +10,7 @@ import torch
 
 from aklr.core.kernel import Kernel, TaskResult, build
 from aklr.core.operator import Operator, Workload
-from aklr.evaluation.parallel import spread
-from aklr.evaluation.task import Task, by_kernel, call, inputs, outputs
+from aklr.evaluation.tasks.base import Task, call, for_each_kernel, input_groups, outputs
 
 
 class CudagraphTask(Task):
@@ -21,8 +20,7 @@ class CudagraphTask(Task):
     on the group's own values and on those of another group of the same fingerprint, copied into the
     tensors captured, and each replay is judged by the reference. So a kernel fails that cannot be
     captured, goes by a value it read when captured, or does not write into the tensors of the call
-    captured; an output that is also an input must be returned as the tensor given. Each kernel on a
-    device of its own.
+    captured; an output that is also an input must be returned as the tensor given.
     """
 
     name = "cudagraph"
@@ -34,11 +32,8 @@ class CudagraphTask(Task):
         devices: list[int],
         seeds: list[int],
     ) -> dict[str, list[TaskResult]]:
-        return by_kernel(
-            self.name,
-            kernels,
-            spread(functools.partial(_check, operators=operators, seeds=seeds), kernels, devices),
-        )
+        fn = functools.partial(_check, operators=operators, seeds=seeds)
+        return for_each_kernel(self.name, fn, kernels, operators, devices)
 
 
 def _check(kernel: Kernel, operators: dict[str, type[Operator]], seeds: list[int]) -> list[TaskResult]:
@@ -51,7 +46,7 @@ def _check_workload(
     operator: type[Operator], function: Callable[..., Any], workload: Workload, seeds: list[int]
 ) -> TaskResult:
     # one seed more, so that every group has another of its fingerprint to take values from
-    groups = inputs(operator, workload, [*seeds, seeds[-1] + 1])
+    groups = input_groups(operator, workload, [*seeds, seeds[-1] + 1])
     fingerprints = [operator.fingerprint(group) for group in groups]
     reference = operator.reference()
     failures = []

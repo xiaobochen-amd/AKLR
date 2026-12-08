@@ -9,7 +9,7 @@ from pathlib import Path
 import torch
 
 from aklr.core.platform.device import arch
-from aklr.evaluation.report import report, write
+from aklr.evaluation.report import report, write_results
 from aklr.evaluation.runner import evaluate, kernel_files
 from aklr.evaluation.tasks import TASKS
 
@@ -53,7 +53,7 @@ def main() -> None:
     if not paths:
         parser.error("no kernel file to evaluate")
     for results in evaluate(paths, tasks, devices, args.seed, args.repeats):
-        write(results, args.out)
+        write_results(results, args.out)
         print(report(results))
 
 

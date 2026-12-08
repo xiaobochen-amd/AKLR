@@ -16,7 +16,7 @@ from aklr.core.logger import logger
 from aklr.core.operator import Operator
 from aklr.core.platform.device import arch, machine
 from aklr.core.platform.versions import unmet
-from aklr.evaluation.task import Task
+from aklr.evaluation.tasks.base import Task, devices_needed
 
 
 def kernel_files(given: list[Path] | None, device_arch: str | None) -> list[Path]:
@@ -44,6 +44,10 @@ def evaluate(
     on_gpu = any(task.needs_gpu for task in tasks)
     if on_gpu:
         kernels = _testable_kernels(kernels, operators, devices[0])
+        for kernel in kernels:  # before any is tested, not when its turn comes
+            needed = devices_needed(kernel, operators[kernel.id])
+            if needed > len(devices):
+                raise ValueError(f"{kernel.id} takes {needed} devices at once, {len(devices)} are given")
     # first: a missing trace fails here
     traces = {kernel.id: _trace_hashes(kernel, operators[kernel.id]) for kernel in kernels}
     draw = random.Random(seed)
@@ -143,7 +147,7 @@ def _run(
     seeds: list[int],
 ) -> dict[str, list[list[TaskResult]]]:
     """The tasks one after another, each over all the kernels before the next; a kernel that fails a task
-    that must pass goes through no more. By kernel id, each workload's results, one per task it went through.
+    goes through no more. By kernel id, each workload's results, one per task it went through.
     """
     task_results: dict[str, list[list[TaskResult]]] = {
         kernel.id: [[] for _ in kernel.workloads] for kernel in kernels
@@ -156,6 +160,7 @@ def _run(
         for kernel in testing:
             for workload_results, result in zip(task_results[kernel.id], results[kernel.id], strict=True):
                 workload_results.append(result)
-        if task.required:
-            testing = [kernel for kernel in testing if all(result.passed for result in results[kernel.id])]
+        testing = [
+            kernel for kernel in testing if all(result.passed is not False for result in results[kernel.id])
+        ]
     return task_results

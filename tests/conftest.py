@@ -12,6 +12,7 @@ import pytest
 from aklr.core.operator import Operator
 
 OPERATOR_FILE = Path(__file__).parent / "fake_op" / "operator.py"
+DIST_OPERATOR_FILE = Path(__file__).parent / "fake_op" / "dist_operator.py"
 
 
 @pytest.fixture(autouse=True)
@@ -31,3 +32,14 @@ def operator(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[type[O
     monkeypatch.syspath_prepend(tmp_path.parent)
     yield importlib.import_module(f"{tmp_path.name}.operator").Sum
     del sys.modules[f"{tmp_path.name}.operator"], sys.modules[tmp_path.name]
+
+
+@pytest.fixture
+def dist_operator(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[type[Operator]]:
+    """The made-up operator several GPUs compute, defined as operator is, in a directory of its own."""
+    directory = tmp_path.with_name(f"{tmp_path.name}_dist")
+    directory.mkdir()
+    shutil.copy(DIST_OPERATOR_FILE, directory / "operator.py")
+    monkeypatch.syspath_prepend(directory.parent)
+    yield importlib.import_module(f"{directory.name}.operator").AllSum
+    del sys.modules[f"{directory.name}.operator"], sys.modules[directory.name]

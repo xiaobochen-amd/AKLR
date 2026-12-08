@@ -12,7 +12,7 @@ VERDICTS = {True: "pass", False: "FAIL", None: "measured"}
 WIDTH = 110  # a JSON dict or list this long or shorter is written on one line, as code is
 
 
-def write(results: Results, directory: Path) -> None:
+def write_results(results: Results, directory: Path) -> None:
     """<id>.results.json and <id>.report.txt into directory."""
     directory.mkdir(parents=True, exist_ok=True)
     (directory / f"{results.kernel}.results.json").write_text(_dumps(results.to_json()) + "\n")

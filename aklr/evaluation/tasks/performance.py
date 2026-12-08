@@ -8,8 +8,7 @@ from typing import Any
 
 from aklr.core.kernel import Kernel, TaskResult, build
 from aklr.core.operator import Operator, Workload
-from aklr.evaluation.parallel import spread
-from aklr.evaluation.task import Task, by_kernel, inputs
+from aklr.evaluation.tasks.base import Task, for_each_kernel, input_groups
 
 PROFILES = 5  # of the kernel and of the baseline, in turn, on each group of inputs
 
@@ -17,9 +16,8 @@ PROFILES = 5  # of the kernel and of the baseline, in turn, on each group of inp
 class PerformanceTask(Task):
     """How long the kernel and the baseline take: on each group of inputs each timed PROFILES times, in turn,
     the median kept; over the groups, the geometric mean, whose ratio is the geometric mean of the groups'
-    speedups. Each kernel on a device of its own. Only measured; qualified judges it. A baseline that raises
-    leaves its workload unmeasured, the reason written, and so not qualified; the kernel's other workloads are
-    timed all the same.
+    speedups. Only measured; qualified judges it. A baseline that raises leaves its workload unmeasured, the
+    reason written, and so not qualified; the kernel's other workloads are timed all the same.
     """
 
     name = "performance"
@@ -31,11 +29,8 @@ class PerformanceTask(Task):
         devices: list[int],
         seeds: list[int],
     ) -> dict[str, list[TaskResult]]:
-        return by_kernel(
-            self.name,
-            kernels,
-            spread(functools.partial(_time, operators=operators, seeds=seeds), kernels, devices),
-        )
+        fn = functools.partial(_time, operators=operators, seeds=seeds)
+        return for_each_kernel(self.name, fn, kernels, operators, devices)
 
 
 def _time(kernel: Kernel, operators: dict[str, type[Operator]], seeds: list[int]) -> list[TaskResult]:
@@ -49,13 +44,13 @@ def _time_workload(
 ) -> TaskResult:
     baseline = operator.baseline()
     kernel_ms, baseline_ms = [], []
-    for group in inputs(operator, workload, seeds):
+    for group in input_groups(operator, workload, seeds):
         kernel_times, baseline_times = [], []
         for _ in range(PROFILES):
             kernel_times.append(baseline.profile(function, group).ms)
             try:
                 baseline_times.append(baseline.profile(baseline.run, group).ms)
-            except Exception as e:  # noqa: BLE001 - the engine's own code fails: no speed to beat on this workload
+            except Exception as e:  # noqa: BLE001 - the engine's own code fails: no speed to beat
                 reason = f"the baseline raised {type(e).__name__}: {e}"
                 return TaskResult(task=PerformanceTask.name, passed=None, metrics={}, reason=reason)
         kernel_ms.append(median(kernel_times))
