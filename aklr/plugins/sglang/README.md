@@ -4,7 +4,7 @@
 
 ## 现状
 
-- 已做好：sglang 调到的 aiter 函数（比如 fp8 的 gemm）由 AKLR 接；sglang 自己的 kernel 函数可以接（见 [kernels](#kernels)），已有一个 Op，还没有 kernel。
+- 已做好：sglang 调到的 aiter 函数（比如 fp8 的 gemm）由 AKLR 接；sglang 自己的 kernel 函数可以接（见 [kernels](#kernels)），已有一个 Op 和它的一个 kernel。
 - 只有方案：mono-kernel。
 - 还没设计：层。
 - 验过的环境：sglang v1.0.0，MI355X，GLM-5.3。
@@ -98,7 +98,8 @@ sglang 不会因此停下来：它把错误记在自己的启动日志里，继�
 `sparse_mla/`：接 `triton_sparse_mla_fwd`，sglang 自己的稀疏注意力函数。GLM-5.3 的注意力用 `triton` 后端时，prefill 和 MTP 验证 token 的那一步会调它。
 
 - 只接在 MI355X 上录到的那种调用：q 和 KV 都是 fp8，KV 每行 576 个数、没有 scale。别的调用照旧跑 sglang 的函数。
-- 还没有 kernel，所以现在每次调用都是跑 sglang 原来的函数。在 MI355X 上起服务试过，速度和不装钩子一样。main 上有算同一件事的 kernel，入口要照这个函数的参数改。
+- 有一个 kernel，`impls/gfx950/412b62b0.json`，是 main 上 8 头的那个，入口改成了这个函数的参数。KV cache 一层在 2 GB 以内时用它，比 sglang 自己的快 1.5 到 1.9 倍；超过 2 GB 的照旧跑 sglang 的函数，因为这个 kernel 在那里比 sglang 自己的慢。
+- 在 MI355X 上起 GLM-5.3 验过（2026-12-08）：服务里跑的是这个 kernel，TPOT 降 2% 到 3%，GSM8K 准确率看不出差别。
 - `workloads/` 里只有 MTP 验证那一步的（4 到 36 行），prefill 的还没有。
 - MI300X 上没录过。
 - 每个请求只有一行的那种 decode step 走的是另一个函数 `triton_sparse_mla_decode_splitk`，还没接。
