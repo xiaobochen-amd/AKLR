@@ -27,11 +27,17 @@ NAMESPACE = "sglang.kernels.ops."  # where sglang's runtime calls its kernels fr
 
 @dataclass(frozen=True, kw_only=True)
 class SglKernelHook:
-    """An operator serving one of sglang's kernel functions."""
+    """An operator serving one of sglang's kernel functions. One whose target is no public name under
+    sglang.kernels.ops raises.
+    """
 
     target: str  # the function, by its full name
     operator: type[Operator]
     version: str  # the sglang versions where target names that function, as a requires has them: "==1.0.0"
+
+    def __post_init__(self) -> None:
+        if not self.target.startswith(NAMESPACE) or self.target.rpartition(".")[2].startswith("_"):
+            raise ValueError(f"{self.target} is not a public function under {NAMESPACE}")
 
 
 T = TypeVar("T", bound=type[Operator])
@@ -63,8 +69,8 @@ def declared() -> list[SglKernelHook]:
 def install() -> None:
     """Has sglang wrap the function of each hook declared, by its HookRegistry: a call runs the kernel AKLR
     picks for it, and sglang's own function where AKLR has none. A hook for another sglang than the one
-    installed, or whose operator's requires the installed libraries miss, is left out. A function that may
-    not be served, or that two hooks name, raises, and none is wrapped. Does nothing with AKLR_PLUGIN or
+    installed, or whose operator's requires the installed libraries miss, is left out. A function the
+    operator is not, or that two hooks name, raises, and none is wrapped. Does nothing with AKLR_PLUGIN or
     AKLR_PLUGIN_SGLANG at 0. sglang applies the hooks once its plugins are loaded.
     """
     if not (switched_on("AKLR_PLUGIN") and switched_on("AKLR_PLUGIN_SGLANG")):
@@ -91,12 +97,10 @@ def install() -> None:
 
 
 def _check(target: str, operator: type[Operator]) -> None:
-    """Raises unless target is a public function under sglang.kernels.ops that the operator is: its
-    parameters the operator's inputs, by name and in order, and one sglang may leave out left out at the same
-    value by both. So what sglang passes is handed to the operator as it is.
+    """Raises unless target is a function that the operator is: its parameters the operator's inputs, by
+    name and in order, and one sglang may leave out left out at the same value by both. So what sglang
+    passes is handed to the operator as it is.
     """
-    if not target.startswith(NAMESPACE) or target.rpartition(".")[2].startswith("_"):
-        raise ValueError(f"{target} is not a public function under {NAMESPACE}")
     function = pkgutil.resolve_name(target)
     if not inspect.isfunction(function):
         raise ValueError(f"{target} is not a function")
