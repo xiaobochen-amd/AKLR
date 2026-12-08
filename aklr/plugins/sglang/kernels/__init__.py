@@ -51,11 +51,13 @@ def sgl_kernel_hook(*, target: str, version: str) -> Callable[[T], T]:
 
 
 def declared() -> list[SglKernelHook]:
-    """The hooks declared in the operator.py of each directory under this one that has one."""
+    """The hooks of the operators defined under this directory, in the operator.py of each directory that
+    has one, which are imported for it. A hook declared elsewhere is not among them.
+    """
     for module in pkgutil.iter_modules(__path__, f"{__name__}."):
         if module.ispkg and importlib.util.find_spec(f"{module.name}.operator"):
             importlib.import_module(f"{module.name}.operator")
-    return list(_declared)
+    return [hook for hook in _declared if hook.operator.__module__.startswith(f"{__name__}.")]
 
 
 def install() -> None:
@@ -72,19 +74,20 @@ def install() -> None:
         HookType,
     )
 
-    hooks = {}
+    served: dict[str, type[Operator]] = {}  # by the function
     for hook in declared():
         # once each: the two mostly miss the same version
         missed = dict.fromkeys(unmet({"sglang": hook.version}) + unmet(hook.operator.requires))
         if missed:
             logger.info("%s is not served: %s", hook.operator.name, "; ".join(missed))
             continue
-        if hook.target in hooks:
+        if hook.target in served:
             raise ValueError(f"{hook.target} is named by two hooks")
         _check(hook.target, hook.operator)
-        hooks[hook.target] = _around(hook.operator)
-    for target, around in hooks.items():
-        HookRegistry.register(target, around, HookType.AROUND)
+        served[hook.target] = hook.operator
+    for target, operator in served.items():
+        HookRegistry.register(target, _around(operator), HookType.AROUND)
+        logger.info("%s serves %s", operator.name, target)
 
 
 def _check(target: str, operator: type[Operator]) -> None:

@@ -90,10 +90,12 @@ def test_a_function_two_hooks_name_is_refused(operator, sglang_sum, monkeypatch)
 
 def test_the_decorator_declares_the_operator_and_leaves_it_as_it_is(operator, monkeypatch):
     monkeypatch.setattr(kernels, "_declared", kernels.declared())  # a copy: the hook is gone after the test
+    hook = SglKernelHook(target=TARGET, operator=operator, version=">=0")
     attributes = dict(vars(operator))
     assert sgl_kernel_hook(target=TARGET, version=">=0")(operator) is operator
     assert dict(vars(operator)) == attributes
-    assert kernels.declared()[-1] == SglKernelHook(target=TARGET, operator=operator, version=">=0")
+    assert kernels._declared[-1] == hook
+    assert hook not in kernels.declared()  # the operator is not defined under aklr/plugins/sglang/kernels
 
 
 def test_every_function_the_plugin_serves_here_may_be_served():
