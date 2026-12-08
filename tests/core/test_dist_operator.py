@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
+
+"""An operator several GPUs compute together: how many they are is an axis of its workloads."""
+
+import pytest
+import torch
+
+from aklr.core.operator import FixedValue
+from tests.fake_op.dist_operator import AllSum
+
+
+def workload(ranks: dict | None) -> dict:
+    axes = {"m": {"fixed": 4}, "k": {"fixed": 8}} | ({"ranks": ranks} if ranks else {})
+    return {"operator": AllSum.name, "axes": axes, "inputs": {"x": {"tensor": {"dtype": "float32"}}}}
+
+
+def in_a_group_of(monkeypatch, ranks: int) -> None:
+    monkeypatch.setattr(torch.distributed, "is_initialized", lambda: True)
+    monkeypatch.setattr(torch.distributed, "get_world_size", lambda: ranks)
+    monkeypatch.setattr(torch.distributed, "get_rank", lambda: 0)
+
+
+def test_how_many_gpus_is_an_axis_of_a_workload():
+    read = AllSum.workload_from_json(workload({"fixed": 8}))
+    assert read.axes["ranks"] == FixedValue(size=8)
+    assert AllSum.is_fixed(read)
+    assert read.to_json() == workload({"fixed": 8})
+
+
+def test_a_workload_that_leaves_it_out_is_not_fixed_in_full():
+    with pytest.raises(ValueError, match="needs a trace"):
+        AllSum.workload_from_json(workload(None))
+
+
+@pytest.mark.parametrize("ranks", [None, {"range": [2, 8]}])
+def test_a_workload_with_a_trace_still_needs_it_as_one_size(ranks):
+    with pytest.raises(ValueError, match="ranks"):
+        AllSum.workload_from_json(workload(ranks) | {"traces": ["traces/x.json"]})
+
+
+def test_a_call_reads_it_off_the_group_and_is_one_without_a_group(monkeypatch):
+    call = {"x": torch.zeros(4, 8)}
+    assert AllSum.workload_from_call(call).axes["ranks"] == FixedValue(size=1)
+    in_a_group_of(monkeypatch, 4)
+    assert AllSum.workload_from_call(call).axes["ranks"] == FixedValue(size=4)
+
+
+def test_calls_of_other_numbers_of_gpus_have_other_fingerprints(monkeypatch):
+    call = {"x": torch.zeros(4, 8)}
+    alone = AllSum.fingerprint(call)
+    in_a_group_of(monkeypatch, 4)
+    assert AllSum.fingerprint(call) != alone
+
+
+@pytest.mark.parametrize(("ranks", "contained"), [(4, True), (8, False)])
+def test_a_workload_contains_a_call_of_as_many_gpus(monkeypatch, ranks, contained):
+    in_a_group_of(monkeypatch, 4)
+    made = AllSum.workload_from_call({"x": torch.zeros(4, 8)})
+    assert AllSum.workload_from_json(workload({"fixed": ranks})).contains(made) is contained
+
+
+def test_the_inputs_of_a_workload_are_one_gpus_and_made_where_as_many_compute(monkeypatch):
+    of_8 = AllSum.workload_from_json(workload({"fixed": 8}))
+    with pytest.raises(ValueError):
+        AllSum.inputs_from_workload(of_8, seed=0)
+    in_a_group_of(monkeypatch, 8)
+    assert [group["x"].shape for group in AllSum.inputs_from_workload(of_8, seed=0)] == [(4, 8)]

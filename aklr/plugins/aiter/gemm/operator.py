@@ -78,8 +78,8 @@ class GemmA8W8BlockscaleBpreshuffle(Operator):
     initializer = GemmA8W8BlockscaleBpreshuffleInitializer
 
     @classmethod
-    def infer_outputs(cls, inputs: dict[str, Any]) -> dict[str, torch.Tensor]:
-        return _out(inputs)
+    def infer_outputs(cls, call: dict[str, Any]) -> dict[str, torch.Tensor]:
+        return _out(call)
 
 
 class GemmA8W8Blockscale(Operator):
@@ -136,12 +136,10 @@ class GemmA8W8Blockscale(Operator):
     initializer = GemmA8W8BlockscaleInitializer
 
     @classmethod
-    def infer_outputs(cls, inputs: dict[str, Any]) -> dict[str, torch.Tensor]:
-        return _out(inputs)
+    def infer_outputs(cls, call: dict[str, Any]) -> dict[str, torch.Tensor]:
+        return _out(call)
 
 
-def _out(inputs: dict[str, Any]) -> dict[str, torch.Tensor]:
+def _out(call: dict[str, Any]) -> dict[str, torch.Tensor]:
     """out of either gemm, on the meta device: XQ's rows by WQ's, in dtype."""
-    return {
-        "out": torch.empty(inputs["XQ"].shape[0], inputs["WQ"].shape[0], dtype=inputs["dtype"], device="meta")
-    }
+    return {"out": torch.empty(call["XQ"].shape[0], call["WQ"].shape[0], dtype=call["dtype"], device="meta")}

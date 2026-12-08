@@ -13,7 +13,7 @@ class Value(ABC):
     """What one axis or one input of a workload is."""
 
     def contains(self, other: "Value") -> bool:
-        """Whether other, a call's value and so a fixed one, is within this one: by default, the same."""
+        """Whether other, a call's value, is within this one: by default, equal to it."""
         return other == self
 
     @abstractmethod
@@ -66,15 +66,12 @@ class ScalarValue(Value):
 
 @dataclass(frozen=True, kw_only=True)
 class Workload:
-    """An operator's Definition inputs specialized: each axis to a FixedValue or a RangeValue, each input
-    to a TensorValue or a ScalarValue. What is not written is not compared. A workload not fixed in full
-    brings a trace or several, which its operator's Initializer makes the test inputs from: several where
-    calls of one shape differ in their values, which a kernel is not picked by, so one kernel runs them all.
-    A call reads as a workload fixed in full, and kernels are picked by the workloads containing it. It is
-    data alone: its operator reads a call or JSON as one, and tells whether it is fixed in full.
+    """A set of an operator's calls: each axis a FixedValue or a RangeValue, each input a TensorValue or a
+    ScalarValue. An axis or input not written may be anything. A workload not fixed in full names traces,
+    which the operator's Initializer makes its test inputs from.
     """
 
-    operator: str  # source.name@version
+    operator: str  # the operator's name
     axes: dict[str, Value]
     inputs: dict[str, Value]
     traces: list[str] = field(default_factory=list)  # files in the operator's directory
@@ -90,8 +87,8 @@ class Workload:
         return data
 
     def contains(self, other: "Workload") -> bool:
-        """Whether every value written here contains other's; other without that axis or input does not
-        match. Both fixed in full, it is whether they are equal. At run time, other is what a call reads as.
+        """Whether other, what a call reads as, is within this workload: every axis and input written
+        here contains other's.
         """
         return other.operator == self.operator and all(
             name in theirs and value.contains(theirs[name])
@@ -101,11 +98,9 @@ class Workload:
 
 
 def _encode(value: Any) -> Any:
-    """A value as JSON holds it: a dtype's or an enum's name, a tuple as a list."""
+    """A value as JSON holds it: a dtype's or an enum's name."""
     if isinstance(value, torch.dtype):
         return str(value).removeprefix("torch.")
     if isinstance(value, enum.Enum):
         return value.name
-    if isinstance(value, tuple):
-        return list(value)
     return value

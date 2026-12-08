@@ -28,15 +28,14 @@ class Baseline(ABC):
 
     @abstractmethod
     def run(self, *args: Any, **kwargs: Any) -> Any:
-        """What the engine runs without AKLR, called as the operator's function is, on its own copy of the
-        inputs: it returns what the function returns and writes the inputs the function writes.
+        """Called as the operator's function is, on its own copy of the inputs: it returns what the
+        function returns and writes the inputs the function writes.
         """
 
     def profile(self, fn: Callable[..., Any], inputs: dict[str, Any]) -> Performance:
-        """fn(**inputs) timed in a CUDA graph. After WARMUP_CALLS plain calls, the graph calls fn once on
-        each of enough copies of inputs to fill ROTATING_BUFFER_MB, so no call finds its inputs in the
-        cache. The graph is replayed REPLAYS times, each timed; one call's ms is the median replay
-        divided by the number of copies. An operator timed otherwise overrides this.
+        """One call of fn(**inputs) timed in a CUDA graph, which calls fn once on each of enough copies of
+        inputs to fill ROTATING_BUFFER_MB, so no call finds its inputs in the cache. An operator timed
+        otherwise overrides this.
         """
         size = sum(v.nbytes for v in inputs.values() if isinstance(v, torch.Tensor))
         copies = [

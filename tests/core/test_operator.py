@@ -58,15 +58,26 @@ def test_a_workload_is_read_from_json_and_written_back(operator):
     "change",
     [
         {"axes": {"n": {"fixed": 4}}},  # an axis the definition has not
+        {"axes": {"m": {"fixed": "4"}}},  # a size that is no int
+        {"axes": {"m": {"fixed": -1}}},
+        {"axes": {"m": 4}},
         {"axes": {"m": {"range": [16, 1]}}},  # a range from more to less
+        {"axes": {"m": {"range": [1]}}},  # a range that is not a min and a max
+        {"axes": {"m": {"range": [1, 2, 3]}}},
         {"inputs": {"a": {"tensor": {"dtype": "float64"}}}},  # a dtype the definition has not
+        {"inputs": {"a": {"tensor": {"dtype": 5}}}},
+        {"inputs": {"negate": {"scalar": "yes"}}},  # a scalar of another type
         {"inputs": {"c": {"scalar": 1}}},  # an input the definition has not
         {"operator": "fake.other@1"},
+        {"operator": None},
+        {"trace": ["traces/m.json"]},  # a key a workload has not
     ],
 )
 def test_a_workload_the_definition_has_not_is_refused(operator, change):
+    data = workload((1, 16))  # with a trace, so it need not be fixed in full
+    assert operator.workload_from_json(data)
     with pytest.raises(ValueError):
-        operator.workload_from_json(workload(4) | change)
+        operator.workload_from_json(data | change)
 
 
 def test_a_workload_not_fixed_in_full_needs_a_trace(operator):

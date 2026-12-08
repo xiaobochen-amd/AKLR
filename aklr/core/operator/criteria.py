@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
-"""How a kernel's tensor is judged against the right one: the kinds of criterion, then common ones. Their
-numbers are Primus-Turbo's (tests/pytorch); an operator that needs others writes them with the reason beside.
+"""The kinds of criterion, then common ones. The common ones' numbers are Primus-Turbo's (tests/pytorch);
+an operator that needs others writes them with the reason beside.
 """
 
 import math
@@ -61,7 +61,7 @@ class ToleranceCriterion(Criterion):
     rtol: float
 
     def measure(self, actual: torch.Tensor, expected: torch.Tensor) -> int:
-        """The number of elements beyond atol + rtol * |expected|."""
+        """The number of elements out of tolerance."""
         close = torch.isclose(actual.double(), expected.double(), rtol=self.rtol, atol=self.atol)
         return int((~close).sum())
 

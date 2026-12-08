@@ -41,9 +41,8 @@ class Scalar:
 @dataclass(frozen=True, kw_only=True)
 class Definition:
     """The interface of an operator, written as the engine's function is: inputs are its parameters
-    in order, outputs what it returns in order. The tensors it changes are mutable: every output, and
-    an input it writes into. Such an input it also returns is named in both, e.g. out; when it is not
-    passed, the framework allocates it.
+    in order, outputs what it returns in order. An input the function writes into and returns, such as
+    out, is named in both.
     """
 
     description: str
@@ -70,9 +69,8 @@ class Definition:
                 raise ValueError(f"input {name!r} is returned as an output, so it must be mutable")
 
     def bind(self, args: tuple[Any, ...], kwargs: Mapping[str, Any]) -> dict[str, Any]:
-        """A call's inputs by name, in the order of inputs however they were passed, as the function would
-        take them: args in that order, then kwargs, and every input left out at its default (a tensor's is
-        None). Raises TypeError where the function would.
+        """A call's inputs by name, in the order of inputs, each input left out at its default (a tensor's
+        is None). Raises TypeError where the function would.
         """
         if len(args) > len(self.inputs):
             raise TypeError(f"{len(args)} inputs given, {len(self.inputs)} taken")

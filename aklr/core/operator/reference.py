@@ -25,12 +25,12 @@ class Correctness:
 class Reference(ABC):
     """The right answer of an operator, and the check of a kernel's tensors against it."""
 
-    criteria: dict[str, dict[torch.dtype, Criterion]]  # name -> dtype -> criterion
+    criteria: dict[str, dict[torch.dtype, Criterion]]  # by a tensor's name, then its dtype
 
     @abstractmethod
     def run(self, *args: Any, **kwargs: Any) -> Any:
-        """The right answer, called as the operator's function is, on its own copy of the inputs: it
-        returns what the function returns and writes the inputs the function writes.
+        """Called as the operator's function is, on its own copy of the inputs: it returns what the
+        function returns and writes the inputs the function writes.
         """
 
     def check(self, actual: dict[str, Any], expected: dict[str, Any]) -> Correctness:
