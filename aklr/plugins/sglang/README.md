@@ -24,7 +24,7 @@
 | 层 | 目录 | 替换的对象 | SGLang 中的位置 | 状态 |
 |---|---|---|---|---|
 | kernel | `kernels/` | 一个 kernel 函数 | `sglang.kernels.ops` | 已实现 |
-| mono-kernel | `mono_kernels/` | 模型的一个完整 step | mono-kernel 入口 | 未实现 |
+| mono-kernel | `mono_kernels/` | 模型的一个完整 step | mono-kernel 入口 | 只接通了入口，见 4 |
 | 层 | `layers/` | 各模型共用的层 | `sglang.srt.layers` | 未实现 |
 | 层 | `models/` | 某个模型自己的层 | `sglang.srt.models` | 未实现 |
 | 层 | `speculative/` | 投机解码的模块 | `sglang.srt.speculative` | 未实现 |
@@ -87,15 +87,38 @@ class SparseMlaFwd(Operator):
 
 ## 4 mono_kernels
 
-未实现，以下是设计。
+替换模型的一个完整 step，通过 SGLang 的 mono-kernel 入口实现。
 
-替换模型的一个完整 step。通过 SGLang 的 mono-kernel 入口实现，启动 SGLang 时用 `--enable-amd-monokernel` 启用：
+现在只接通了入口：GLM-5.3 的 step 交给 AKLR 后，AKLR 原样运行 SGLang 自己的 forward，还没有替换任何一层。
 
-1. plugin 注册一个规格（`MonoSpec`）。
-2. SGLang 启动时用它检查配置，不满足则拒绝启动。
-3. 模型构建完成后，SGLang 调用它的 `build`，并把 decode 和 target_verify 两种 step 交给它执行。其他 step 以及它不支持的 batch 大小，仍由 SGLang 执行。
+### 4.1 使用
 
-规则：只使用这个入口，不修改 SGLang 或 aiter 的其他函数，不修改环境变量。
+启动 SGLang 时加 `--enable-amd-monokernel`。
+
+如果 sgl-amd-mono 也给同一个模型提供 mono-kernel，SGLang 会拒绝启动，并提示二选一。用 SGLang 的环境变量 `SGLANG_PLUGINS` 指定加载哪些 plugin（逗号分隔），AKLR 的名字是 `aklr`：
+
+```bash
+SGLANG_PLUGINS=aklr sglang serve ... --enable-amd-monokernel
+```
+
+不加 `--enable-amd-monokernel` 时，两者可以同时安装，互不影响。
+
+### 4.2 工作方式
+
+1. 每个模型一个目录 `mono_kernels/<模型>/`。它的 `__init__.py` 用 `sgl_mono_kernel` 声明这个模型：HF 的 architecture、model_type、适用的 SGLang 版本。
+2. `mono_kernels/__init__.py` 收集这些声明，把版本相符的登记给 SGLang。
+3. SGLang 启动时 import `mono_kernels/<模型>/spec.py` 里的 `SPEC`（一个 `MonoSpec`），用它检查配置，不满足则拒绝启动。
+4. 模型加载完成后，SGLang 调用 `SPEC.build`，并把 decode 和 target_verify 两种 step 交给它返回的对象执行。其他 step 以及它不支持的 batch 大小，仍由 SGLang 执行。
+
+### 4.3 规则
+
+1. 只使用这个入口，不修改 SGLang 或 aiter 的其他函数，不修改环境变量。
+2. 声明里必须写 model_type。SGLang 优先使用带 model_type 的规格，这样别的 plugin 给同一个 architecture 登记的规格不会和 AKLR 的互相覆盖。
+3. 每个 `SPEC` 的 `config_disable_reasons` 必须包含 `served_by_another` 的结果。4.1 里的“拒绝启动”就是它给出的。
+
+### 4.4 未实现
+
+用 AKLR 的 kernel 替换模型的各类层。
 
 ## 5 layers、models、speculative
 
