@@ -68,3 +68,52 @@ class Baseline(ABC):
     def metrics(self, inputs: dict[str, Any], ms: float) -> dict[str, float]:
         """What the operator works out from one call's ms on inputs, e.g. TFLOPS; nothing by default."""
         return {}
+
+
+class DistBaseline(Baseline):
+    """What the engine runs for a DistOperator. run is called in each rank's process, every rank at once,
+    between setup and teardown, in torch.distributed's group of the ranks. Every rank is given inputs of
+    the same shapes, so each makes the same calls.
+    """
+
+    @classmethod
+    def setup(cls) -> None:  # noqa: B027 - an operator's own to write
+        """Before a process's first call: what the engine sets up before its own, beyond the group, such as
+        memory the ranks share. Nothing by default.
+        """
+
+    @classmethod
+    def teardown(cls) -> None:  # noqa: B027 - an operator's own to write
+        """After a process's last call: undoes setup."""
+
+    def profile(self, fn: Callable[..., Any], inputs: dict[str, Any]) -> Performance:
+        """As Baseline's, on every rank at once: once its graph is captured a rank waits for the others, so
+        the ranks start their replays together.
+        """
+        size = sum(v.nbytes for v in inputs.values() if isinstance(v, torch.Tensor))
+        copies = [
+            {k: v.clone() if isinstance(v, torch.Tensor) else v for k, v in inputs.items()}
+            for _ in range(math.ceil(ROTATING_BUFFER_MB * 2**20 / size))
+        ]
+        stream = torch.cuda.Stream()
+        stream.wait_stream(torch.cuda.current_stream())
+        with torch.cuda.stream(stream):
+            for i in range(WARMUP_CALLS):
+                fn(**copies[i % len(copies)])
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph, stream=stream):
+            results = [fn(**c) for c in copies]
+        del results
+        torch.distributed.barrier()
+        graph.replay()
+        events = [
+            (torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True))
+            for _ in range(REPLAYS)
+        ]
+        for start, end in events:
+            start.record()
+            graph.replay()
+            end.record()
+        torch.cuda.synchronize()
+        ms = statistics.median(start.elapsed_time(end) for start, end in events) / len(copies)
+        return Performance(ms=ms, metrics=self.metrics(inputs, ms))

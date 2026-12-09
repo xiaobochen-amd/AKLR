@@ -4,10 +4,12 @@
 """Kernels of an operator several GPUs compute, put through evaluation."""
 
 import inspect
+import time
 from pathlib import Path
 
 import pytest
 import torch
+import torch.distributed as dist
 
 from aklr.core.kernel import Kernel, qualified
 from aklr.core.operator import Operator
@@ -16,6 +18,7 @@ from aklr.evaluation.processes import run_group
 from aklr.evaluation.report import write_results
 from aklr.evaluation.runner import evaluate, kernel_files
 from aklr.evaluation.tasks import TASKS
+from aklr.evaluation.tasks.base import _in_rank
 from tests.fake_op import kernels as fake
 
 needs_gpus = pytest.mark.skipif(torch.cuda.device_count() < 4, reason="needs 4 GPUs")
@@ -35,8 +38,20 @@ def kernel_file(operator, workloads: list[dict], source: str) -> dict:
     return fake.kernel_file(workloads, source) | {"operator": operator.name}
 
 
+def timed(operator: type[Operator]) -> float:
+    """In a rank: when the baseline's profile of a function was done, rank 1 slow to capture it."""
+
+    def double(x: torch.Tensor) -> torch.Tensor:
+        time.sleep(0.2 * (dist.get_rank() == 1))  # some 8 seconds over the calls warmed up and captured
+        return x * 2
+
+    operator.baseline().profile(double, {"x": torch.randn(ROWS, 8, device="cuda")})
+    return time.time()
+
+
 def served(operator: type[Operator]) -> tuple[str, bool] | None:
     """In a rank: the kernel the runtime picks for a call of ROWS rows, and whether it is right there."""
+    operator.reference.setup()
     x = torch.randn(ROWS, 8, device="cuda")
     choice = select(operator, (x,), {})
     if choice is None:
@@ -92,3 +107,17 @@ def test_a_kernel_goes_through_every_task_and_the_runtime_uses_it_in_a_group_of_
     write_results(results, directory / "results" / results.arch)
     assert run_group(served, dist_operator, [0, 1]) == [("000000e1", True)] * 2
     assert run_group(served, dist_operator, [0, 1, 2]) == [None] * 3  # no workload of 3 ranks
+
+
+def test_a_rank_runs_between_the_setups_and_the_teardowns_of_the_reference_and_the_baseline(dist_operator):
+    def ready(_: None) -> list[bool]:
+        return [dist_operator.reference.ready, dist_operator.baseline.ready]
+
+    assert _in_rank(ready, dist_operator, None) == [True, True]
+    assert ready(None) == [False, False]
+
+
+@needs_gpus
+def test_the_ranks_wait_for_each_other_before_a_timing_starts(dist_operator):
+    done, done_late = run_group(timed, dist_operator, [0, 1])
+    assert abs(done - done_late) < 2  # rank 0 waited for rank 1 before it replayed

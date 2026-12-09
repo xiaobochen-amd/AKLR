@@ -6,7 +6,7 @@
 import pytest
 import torch
 
-from aklr.core.operator import FixedValue
+from aklr.core.operator import DistOperator, FixedValue, Reference
 from tests.fake_op.dist_operator import AllSum
 
 
@@ -66,3 +66,17 @@ def test_the_inputs_of_a_workload_are_one_gpus_and_made_where_as_many_compute(mo
         AllSum.inputs_from_workload(of_8, seed=0)
     in_a_group_of(monkeypatch, 8)
     assert [group["x"].shape for group in AllSum.inputs_from_workload(of_8, seed=0)] == [(4, 8)]
+
+
+def test_its_reference_and_baseline_are_those_of_several_gpus():
+    class OfOneGpu(Reference):
+        def run(self, x):
+            return x
+
+    class Base(DistOperator):  # one that sets neither is no operator yet
+        pass
+
+    with pytest.raises(TypeError, match="DistReference"):
+
+        class Wrong(Base):
+            reference = OfOneGpu

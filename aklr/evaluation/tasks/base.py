@@ -3,6 +3,7 @@
 
 import copy
 import dataclasses
+import functools
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from typing import Any, ClassVar
@@ -44,13 +45,14 @@ def for_each_kernel(
     runs in a new process on one of devices, as many at once as there are devices. Those of a DistOperator
     go after, one at a time: each may take every device. What a process raises fails the workloads it ran.
     """
-    together = [kernel for kernel in kernels if issubclass(operators[kernel.id], DistOperator)]
     alone = [kernel for kernel in kernels if not issubclass(operators[kernel.id], DistOperator)]
     results = {}
     for kernel, outcome in zip(alone, run_each(fn, alone, devices), strict=True):
         results[kernel.id] = _failed(task, outcome, kernel) if isinstance(outcome, Exception) else outcome
-    for kernel in together:
-        results[kernel.id] = _in_groups(task, fn, kernel, devices)
+    for kernel in kernels:
+        operator = operators[kernel.id]
+        if issubclass(operator, DistOperator):
+            results[kernel.id] = _in_groups(task, fn, kernel, operator, devices)
     return results
 
 
@@ -60,21 +62,40 @@ def devices_needed(kernel: Kernel, operator: type[Operator]) -> int:
 
 
 def _in_groups(
-    task: str, fn: Callable[[Kernel], list[TaskResult]], kernel: Kernel, devices: list[int]
+    task: str,
+    fn: Callable[[Kernel], list[TaskResult]],
+    kernel: Kernel,
+    operator: type[DistOperator],
+    devices: list[int],
 ) -> list[TaskResult]:
     """fn's results for a kernel of a DistOperator. Its workloads of one number of ranks run together, fn in a
-    process on each of that many devices, the processes one group; a workload's result is its ranks' merged.
+    process on each of that many devices, in what the operator sets up; a workload's result is its ranks'
+    merged.
     """
     results: dict[int, TaskResult] = {}  # by the workload's place in the kernel
     for ranks in dict.fromkeys(map(_ranks, kernel.workloads)):
         places = [i for i, workload in enumerate(kernel.workloads) if _ranks(workload) == ranks]
         part = dataclasses.replace(kernel, workloads=tuple(kernel.workloads[i] for i in places))
-        outcome = run_group(fn, part, devices[:ranks])
+        outcome = run_group(functools.partial(_in_rank, fn, operator), part, devices[:ranks])
         if isinstance(outcome, Exception):
             results |= dict(zip(places, _failed(task, outcome, part), strict=True))
         else:
             results |= dict(zip(places, map(_merged, zip(*outcome, strict=True)), strict=True))
     return [results[i] for i in range(len(kernel.workloads))]
+
+
+def _in_rank(
+    fn: Callable[[Kernel], list[TaskResult]], operator: type[DistOperator], kernel: Kernel
+) -> list[TaskResult]:
+    """fn(kernel) in a rank's process, between the setup and the teardown of the operator's reference and
+    of its baseline. Where fn raises nothing is torn down: the process is killed.
+    """
+    operator.reference.setup()
+    operator.baseline.setup()
+    results = fn(kernel)
+    operator.baseline.teardown()
+    operator.reference.teardown()
+    return results
 
 
 def _ranks(workload: Workload) -> int:

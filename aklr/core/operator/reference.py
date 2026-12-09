@@ -57,3 +57,17 @@ class Reference(ABC):
             if failure:
                 failures[name] = failure
         return Correctness(metrics=metrics, failures=failures)
+
+
+class DistReference(Reference):
+    """The right answer of a DistOperator. run is called in each rank's process, every rank at once, between
+    setup and teardown, in torch.distributed's group of the ranks: it reaches the other ranks' inputs by it.
+    """
+
+    @classmethod
+    def setup(cls) -> None:  # noqa: B027 - an operator's own to write
+        """Before a process's first call: what the reference needs beyond the group. Nothing by default."""
+
+    @classmethod
+    def teardown(cls) -> None:  # noqa: B027 - an operator's own to write
+        """After a process's last call: undoes setup."""

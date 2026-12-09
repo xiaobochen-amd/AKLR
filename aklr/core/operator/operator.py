@@ -7,10 +7,10 @@ from typing import Any, final
 
 import torch
 
-from aklr.core.operator.baseline import Baseline
+from aklr.core.operator.baseline import Baseline, DistBaseline
 from aklr.core.operator.definition import Definition, Scalar, Tensor
 from aklr.core.operator.initializer import Initializer
-from aklr.core.operator.reference import Reference
+from aklr.core.operator.reference import DistReference, Reference
 from aklr.core.operator.workload import FixedValue, RangeValue, ScalarValue, TensorValue, Value, Workload
 
 # an attribute set on a tensor is a mark if of one of these types, as aiter's is_shuffled is
@@ -188,6 +188,15 @@ class DistOperator(Operator):
     with its own inputs, and the function talks to the other processes. The number of GPUs is an axis of
     its workloads, ranks.
     """
+
+    reference: type[DistReference]
+    baseline: type[DistBaseline]
+
+    def __init_subclass__(cls) -> None:
+        super().__init_subclass__()
+        for field, kind in (("reference", DistReference), ("baseline", DistBaseline)):
+            if hasattr(cls, field) and not issubclass(getattr(cls, field), kind):  # a base class may set none
+                raise TypeError(f"{cls.__name__}: its {field} must be a {kind.__name__}")
 
     @classmethod
     def workload_from_json(cls, data: dict[str, Any]) -> Workload:

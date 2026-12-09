@@ -57,7 +57,12 @@ kernel 文件必须放在 Operator 目录的 `impls/<架构>/` 下，目录名�
 1. 开跑前筛选 kernel。不是本机架构的，或者 kernel 和它的 Operator 写的 `requires` 本机不满足的，不测，并打印原因。一个都不剩就报错退出。多卡 Operator 的 kernel 需要的卡比 `--devices` 给的多，直接报错退出，什么都不测。只跑 static_check 时不筛选：所有架构的 kernel 都测，没有 GPU 也能跑。
 2. task 按 `--tasks` 的顺序跑。一个 task 测完所有 kernel，下一个才开始。
 3. 用 GPU 的 task 把单卡 Operator 的 kernel 分到各张卡上并行，每个 kernel 一个新进程。进程报错、退出，或 1 小时没跑完，这个 kernel 记为没通过。
-4. 多卡 Operator（`DistOperator`）的 kernel 排在单卡的后面，一个一个跑。每条 workload 写了 `ranks`（几张卡一起算），就在 `--devices` 的前 `ranks` 张卡上各起一个进程，组成一个进程组一起跑。每张卡都通过才算通过，耗时取最慢的那张卡。任何一个进程报错、退出，或 5 分钟没跑完，这些 workload 记为没通过。
+4. 多卡 Operator（`DistOperator`）的 kernel 排在单卡的后面，一个一个跑：
+   - 每条 workload 写了 `ranks`（几张卡一起算），就在 `--devices` 的前 `ranks` 张卡上各起一个进程，一起跑。
+   - 这些进程由框架组成一个 torch.distributed 的进程组，一直用到进程结束。
+   - 每个进程先调 Operator 的 Reference 和 Baseline 的 `setup()`，跑完调 `teardown()`。它们只搭自己另外要的东西，比如 Baseline 搭引擎的通信环境。
+   - 测速时各卡先同步，再一起开始。
+   - 每张卡都通过才算通过，耗时取最慢的那张卡。任何一个进程报错、退出，或 5 分钟没跑完，这些 workload 记为没通过。
 5. 一个 kernel 在某个 task 上有任何一条 workload 没通过，后面的 task 不再测它。
 
 ## 4 输出

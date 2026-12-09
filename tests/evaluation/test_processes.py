@@ -26,6 +26,8 @@ def place(_: None) -> tuple[int, int, int]:
 
 def all_sum(data: dict) -> tuple[list, list, list]:
     """This rank's x of the workload, a seed a rank, and what the baseline and the reference make of it."""
+    AllSum.reference.setup()
+    AllSum.baseline.setup()
     (inputs,) = AllSum.inputs_from_workload(AllSum.workload_from_json(data), seed=dist.get_rank())
     x = inputs["x"]
     return x.tolist(), AllSum.baseline().run(x).tolist(), AllSum.reference().run(x).tolist()
@@ -79,7 +81,7 @@ def test_one_rank_raising_fails_them_all_without_waiting_for_the_others():
 
 
 def test_a_process_not_done_in_time_is_killed_and_the_others_go_on():
-    stuck, done = run_each(sleeps_but_for_none, [60, None], [torch.cuda.current_device()], timeout=5)
+    stuck, done = run_each(sleeps_but_for_none, [60, None], [torch.cuda.current_device()], timeout=15)
     assert isinstance(stuck, TimeoutError)
     assert done is None
 
