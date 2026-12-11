@@ -57,14 +57,13 @@ SGLang 调用的 aiter 函数不在这里，由 AKLR 的 aiter plugin 接管（`
 
 SGLang 启动时，通过入口点 `sglang.srt.plugins` 在每个进程里调用 `aklr.plugins.sglang:register`。它做三件事：启用 aiter plugin，安装 `kernels/` 的钩子，登记 `mono_kernels/` 的模型。
 
-## 5 TODO：layers、models、speculative
+## 5 TODO：layers、models
 
-还有三种接管方式没有实现，还要设计：
+还有两种接管方式没有实现，还要设计：
 
 | 目录 | 接管什么 | SGLang 中的位置 |
 |---|---|---|
 | `layers/` | 各模型共用的层 | `sglang.srt.layers` |
 | `models/` | 某个模型自己的层 | `sglang.srt.models` |
-| `speculative/` | 投机解码的模块 | `sglang.srt.speculative` |
 
 初步的想法，没有定：接管某一层的 `forward`。例如 GLM-5.3 的 MoE 层，把路由、top-k 和专家计算合成一个 Operator。和 `kernels/` 的区别是，权重和配置保存在层对象上，所以 plugin 要多做两件事：判断一次调用能不能由 Operator 处理；从层对象中取出 Operator 的输入。
