@@ -18,11 +18,21 @@ aklr/plugins/vllm/
 
 | 目录 | 接管什么 | vLLM 的官方入口 | 影响谁 |
 |---|---|---|---|
-| `custom_ops/` | 一个算子类的 `forward`，如 `RMSNorm`、`SiluAndMul` | `CustomOp.register_oot` | 所有用到这个类的模型 |
-| `pluggable_layers/` | 一个层类的 `forward`，如线性层、MoE 的 runner | `PluggableLayer.register_oot` | 所有用到这个类的模型 |
-| `models/` | 一个模型自己的一切：整步、一层、层里的一部分 | `ModelRegistry.register_model` | 只有这一个模型 |
+| `custom_ops/` | 一个通用的算子类的 `forward`，如 `RMSNorm`、`SiluAndMul` | `CustomOp.register_oot` | 所有用到这个类的模型 |
+| `pluggable_layers/` | 一个通用的层类的 `forward`，如线性层、MoE 的 runner | `PluggableLayer.register_oot` | 所有用到这个类的模型 |
+| `models/` | 一个模型自己的一切：整步、解码层、它自己的模块 | `ModelRegistry.register_model`，里面也可以用上面两个 | 只有这一个模型 |
 
-目录的名字照着 vLLM 的入口起。
+放哪个目录，跟着 vLLM 的目录走。vLLM 的代码分两种地方：
+
+| vLLM 把它放在 | 是什么 | AKLR 放在 |
+|---|---|---|
+| `vllm/model_executor/layers/` | 各模型通用的算子类 | `custom_ops/` |
+| `vllm/model_executor/layers/` | 各模型通用的层类 | `pluggable_layers/` |
+| `vllm/models/<模型>/` | 某个模型自己的 | `models/<模型>/` |
+
+- `models/` 下只给我们要做的模型建目录。这个模型的东西全放在里面：mono、解码层、MoE，以及 vLLM 放在它目录里的算子类和层类，比如 Muse 的 `MuseMoERunner`。
+- 模型的目录里，三种入口都可以用。`MuseMoERunner` 放在 Muse 的目录里，换进 vLLM 用的是 `PluggableLayer.register_oot`。
+- vLLM 还有一处老的放模型的地方，`vllm/model_executor/models/`，一个模型一个文件（Llama、Qwen3 等）。重点模型都不在那里，不给那里的模型建目录。重点模型用到那里的类时（GLM-5.3 的 `DeepseekV2MoE` 在 `deepseek_v2.py` 里），代码放在这个重点模型的目录里。
 
 一步推理里，三者从大到小依次生效，都没有合格的 kernel 时跑 vLLM 原来的代码：
 
@@ -38,8 +48,11 @@ aklr/plugins/vllm/
 
 vLLM 的 `CustomOp` 和 `PluggableLayer` 是同一套机制（`vllm/model_executor/custom_op.py`）：登记一个类，vLLM 里任何地方创建原来的类时，创建出来的都是登记的类。按类名换，所有用到它的模型都换了。只匹配这一个类名，不包括它的子类。
 
-- 算子类有 70 个，大部分在 `vllm/model_executor/layers/` 下，比如 `RMSNorm`、`SiluAndMul`、RoPE。
-- 层类有 74 个：线性层 10 个，MoE 的 router、experts、runner 15 个，attention 10 个，embedding 和输出头 3 个，各个模型自己的层 36 个。
+- 算子类继承 `CustomOp`，层类继承 `PluggableLayer`。这两个都是 vLLM 自己的类。一个类算哪种，只看它继承了哪个。
+- 算子类像一个函数：进去张量，出来张量，一次计算，一般没有权重。vLLM 给每种硬件写一个实现（`forward_native`、`forward_cuda`、`forward_hip`）。比如 `SiluAndMul`。
+- 层类像一个 torch module：有权重，自己负责加载；`forward` 里是好几步，会调别的模块。比如 `RowParallelLinear`。
+- 界线 vLLM 画得不严：`RMSNorm` 是算子类，但有权重。
+- 通用的算子类有 60 个，通用的层类有 39 个。清单见第 6 节。
 - vLLM 对层类的要求：我们的类继承原来的类；构造参数和权重加载方式不变；在建模型之前登记。
 
 ### 2.2 一个 Operator 的目录
@@ -247,25 +260,22 @@ vLLM 0.35.0 在 ROCm 上、默认配置下，哪些模型被编译（把模型�
 
 | | 模型 |
 |---|---|
-| 不编译 | GLM-5.2、GLM-5.3、DeepSeek V4、DeepSeek V4.1、Kimi K3、MiniMax M3、Muse Spark、Mistral Large 4、Qwen3.5 |
-| 编译 | Qwen4 Exp、Step5；Muse Spark 和 MiniMax M3 的 DSpark 草稿模型；没有 AMD 专用实现的模型，如 Llama、Qwen3 |
+| 不编译 | 重点模型全部：GLM-5.2、GLM-5.3、DeepSeek-V4 Flash、DeepSeek-V4.1 Flash、Kimi-K3、Kimi-K3.1、Muse、MiniMax-M3。另有 Mistral Large 4、Qwen3.5 |
+| 编译 | Qwen4 Exp、Step5；Muse 和 MiniMax-M3 的 DSpark 草稿模型；没有 AMD 专用实现的模型，如 Llama、Qwen3 |
 
 ## 5 还没做的
 
 都没写代码。验证只做到用测试里的假 Operator 跑通第 2 节的写法（编译和不编译两种）。
 
-**要先改的：**
-
-- core 的 `api` 登记 torch 自定义算子时，每次用不同的名字。现在用的是 Operator 的名字：一个模型里同一个类有多个对象时，后登记的盖掉先登记的，被编译后每个对象都退回到最后一个对象的 `forward` 上，结果不对也不报错。改动两三行。
-
 **下一步：**
 
-- 挑一个单卡的算子（比如 `RMSNorm`）在 vLLM 0.35.0 里接通。多卡的等单卡跑通了再做。要先有 vLLM 0.35.0 的 ROCm 镜像。
+- 挑一个单卡的算子在 vLLM 0.35.0 里接通，比如 `SiluAndMul`：没有权重，只有一种返回。多卡的等单卡跑通了再做。镜像用 `vllm/vllm-openai-rocm:v0.35.0-rocm101`。
 
 **还没定的：**
 
 - mono 怎么打开：装了 AKLR 就生效，还是要用户加开关。vLLM 自带的 `--monokernel` 对 GLM-5.3 有副作用（会排除一种线性层的 kernel）。
 - 2.5 第 7 条的声明怎么写（接管哪个类、对应 vLLM 哪个版本）。
+- GLM-5.2 和 GLM-5.3 共用一个架构名（6.3）。只做了 GLM-5.3 时，模型类里怎么认出 GLM-5.2 并原样交还给 vLLM。
 - 一个 vLLM 的类要对应几个 Operator 时怎么办。vLLM 一个类名只能登记一个子类，而 2.5 第 2 条规定 `forward` 里只有一句调用。例子：`RMSNorm` 带不带 `residual`，返回的东西不一样，可能要两个 Operator。
 - 2.3 里那几行重复的写法，以后要不要用小工具缩短、要不要加检查，等写了两三个再定。
 
@@ -277,7 +287,177 @@ vLLM 0.35.0 在 ROCm 上、默认配置下，哪些模型被编译（把模型�
 - SGLang 上给 GLM-5.3 做的 kernel 能搬多少过来。vLLM 的解码层边界不一样：上一层 MoE 的多卡求和，放在下一层开头做。
 - 我们的模型类继承的是 vLLM 内部的类，这些 vLLM 没有承诺不变，升级时要重新核对。
 
-## 6 附：vLLM 官方支持的 plugin
+## 6 清单：能接什么
+
+vLLM 0.35.0 一共有 70 个算子类、74 个层类。按 vLLM 把它们放在哪来列（第 1 节的规则）：
+
+- 6.1：放在通用的地方的算子类，60 个。
+- 6.2：放在通用的地方的层类，39 个。
+- 6.3：重点模型，和 vLLM 放在它们目录里的算子类、层类，15 个。
+- 其余 30 个属于我们不做的模型，不列。
+
+怎么查的：在 vLLM 0.35.0 的 ROCm 镜像里把 vLLM 的模块全部导入，列出 `CustomOp` 和 `PluggableLayer` 的所有子类。没有建模型。
+
+- `nvidia/`、`cpu/`、`xpu/` 目录下的模块没有专门去导入。另有 55 个模块导入失败，都是缺 NVIDIA 那边的库或别的可选的包，里面的类没算。
+- 这是能接的候选，不等于值得接。哪个值得做，要看它在模型里占多少时间，现在没有数据。
+- "哪些重点模型写到"一栏：只算模型自己的代码里直接写到的类，空着不代表重点模型用不到。vLLM 通用的层在内部创建的类不算在某个模型头上，比如 MoE 里的 router、用工厂函数建的 RoPE。准确的要把模型建出来再查。
+- 模型的简称：DSV4 是 DeepSeek-V4 Flash，DSV4.1 是 DeepSeek-V4.1 Flash，K3 是 Kimi-K3 和 Kimi-K3.1，M3 是 MiniMax-M3。GLM-5.3 也指 GLM-5.2，两个是同一个模型类。
+- "AKLR"一栏：接了就填。
+
+### 6.1 `custom_ops/`：通用的算子类，60 个
+
+都在 `vllm/model_executor/layers/` 下，只有最后一个在 vLLM 带的第三方代码里。其中 21 个被重点模型的代码写到。
+
+| 类 | 在 vLLM 的哪个文件 | `forward` 的参数 | 哪些重点模型写到 | AKLR |
+|---|---|---|---|---|
+| `FastGELU` | `model_executor/layers/activation.py` | `x` |  | |
+| `FatreluAndMul` | `model_executor/layers/activation.py` | `x` |  | |
+| `GELU` | `model_executor/layers/activation.py` | `x` |  | |
+| `GELUTanh` | `model_executor/layers/activation.py` | `x` |  | |
+| `GeluAndMul` | `model_executor/layers/activation.py` | `x` |  | |
+| `GeluAndMulSparse` | `model_executor/layers/activation.py` | `x` |  | |
+| `MulAndSilu` | `model_executor/layers/activation.py` | `x` |  | |
+| `NewGELU` | `model_executor/layers/activation.py` | `x` |  | |
+| `QuickGELU` | `model_executor/layers/activation.py` | `x` |  | |
+| `ReLUSquaredActivation` | `model_executor/layers/activation.py` | `x` |  | |
+| `SiluAndMul` | `model_executor/layers/activation.py` | `x` | GLM-5.3、DSV4、DSV4.1、K3、Muse | |
+| `SiluAndMulWithClamp` | `model_executor/layers/activation.py` | `x` | DSV4、DSV4.1 | |
+| `SituAndMul` | `model_executor/layers/activation.py` | `x` | K3 | |
+| `SwigluOAIAndMul` | `model_executor/layers/activation.py` | `x` |  | |
+| `SwigluStepAndMul` | `model_executor/layers/activation.py` | `x` |  | |
+| `XIELU` | `model_executor/layers/activation.py` | `input` |  | |
+| `_DecodeConcatQuantFP8` | `model_executor/layers/attention/mla_attention.py` | `decode_ql_nope`、`decode_q_pe`、`scale`、`scale_ub` | GLM-5.3 | |
+| `MMEncoderAttention` | `model_executor/layers/attention/mm_encoder_attention.py` | `query`、`key`、`value`、`cu_seqlens`、`max_seqlen`、`sequence_lengths` | DSV4.1、K3、Muse | |
+| `StaticSinkAttention` | `model_executor/layers/attention/static_sink_attention.py` | `query`、`key`、`value`、`output_shape` |  | |
+| `Conv2dLayer` | `model_executor/layers/conv.py` | `x` | K3 | |
+| `Conv3dLayer` | `model_executor/layers/conv.py` | `x` |  | |
+| `ConvLayerBase` | `model_executor/layers/conv.py` | 任意 |  | |
+| `FusedMoEModularMethod` | `model_executor/layers/fused_moe/fused_moe_modular_method.py` | 任意 |  | |
+| `GroupedTopk` | `model_executor/layers/fused_moe/router/grouped_topk_router.py` | `hidden_states`、`gating_output`、`e_score_correction_bias` |  | |
+| `UnquantizedFusedMoEMethod` | `model_executor/layers/fused_moe/unquantized_fused_moe_method.py` | `layer`、`x`、`topk_weights`、`topk_ids`、`shared_experts`、`shared_experts_input` | DSV4、DSV4.1、Muse | |
+| `FusedMMInputNorm` | `model_executor/layers/fusion/mm_input_norm.py` | `pixel_values`、`visual_dtype` | DSV4.1 | |
+| `HpcRopeNorm` | `model_executor/layers/hpc/rope_norm.py` | `qkv`、`layer_name` |  | |
+| `GemmaRMSNorm` | `model_executor/layers/layernorm.py` | `x`、`residual` |  | |
+| `LayerNorm` | `model_executor/layers/layernorm.py` | `x` | GLM-5.3 | |
+| `RMSNorm` | `model_executor/layers/layernorm.py` | `x`、`residual` | GLM-5.3、DSV4、DSV4.1、K3、Muse | |
+| `RMSNormGated` | `model_executor/layers/layernorm.py` | `x`、`z` |  | |
+| `ChunkGatedDeltaRule` | `model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py` | `q`、`k`、`v`、`g` 等 13 个 |  | |
+| `Mixer2RMSNormGated` | `model_executor/layers/mamba/mamba_mixer2.py` | `x`、`gate` |  | |
+| `HCHeadOp` | `model_executor/layers/mhc.py` | 任意 | DSV4 | |
+| `MHCFusedPostPreOp` | `model_executor/layers/mhc.py` | `x`、`residual`、`post_layer_mix`、`comb_res_mix` 等 16 个 | DSV4 | |
+| `MHCPostOp` | `model_executor/layers/mhc.py` | `x`、`residual`、`post_layer_mix`、`comb_res_mix` | DSV4、DSV4.1 | |
+| `MHCPreDelayedOp` | `model_executor/layers/mhc.py` | `residual`、`fn`、`hc_scale`、`hc_base` 等 17 个 | DSV4.1 | |
+| `MHCPreOp` | `model_executor/layers/mhc.py` | `residual`、`fn`、`hc_scale`、`hc_base` 等 12 个 | DSV4 | |
+| `MiniMaxText01RMSNormTP` | `model_executor/layers/minimax_rms_norm/rms_norm_tp.py` | 任意 |  | |
+| `QuantFP8` | `model_executor/layers/quantization/input_quant_fp8.py` | `x`、`scale`、`scale_ub`、`use_triton` | GLM-5.3 | |
+| `RocmSparseAttnIndexer` | `model_executor/layers/rocm_paged_mxfp4_indexer.py` | `hidden_states`、`q_quant`、`k`、`weights` | DSV4、DSV4.1 | |
+| `BailingMRotaryEmbedding` | `model_executor/layers/rotary_embedding/bailing_mrope.py` | `positions`、`query`、`key`、`offsets` |  | |
+| `RotaryEmbedding` | `model_executor/layers/rotary_embedding/base.py` | `positions`、`query`、`key` | DSV4、DSV4.1、Muse | |
+| `RotaryEmbeddingBase` | `model_executor/layers/rotary_embedding/base.py` | 任意 |  | |
+| `ApplyRotaryEmb` | `model_executor/layers/rotary_embedding/common.py` | `x`、`cos`、`sin` | K3 | |
+| `DeepseekScalingRotaryEmbedding` | `model_executor/layers/rotary_embedding/deepseek_scaling_rope.py` | `positions`、`query`、`key`、`offsets` |  | |
+| `DeepseekV4ScalingRotaryEmbedding` | `model_executor/layers/rotary_embedding/deepseek_scaling_rope.py` | `positions`、`query`、`key`、`offsets`、`inverse` |  | |
+| `DynamicNTKAlphaRotaryEmbedding` | `model_executor/layers/rotary_embedding/dynamic_ntk_alpha_rope.py` | `positions`、`query`、`key` |  | |
+| `DynamicNTKScalingRotaryEmbedding` | `model_executor/layers/rotary_embedding/dynamic_ntk_scaling_rope.py` | `positions`、`query`、`key` |  | |
+| `Ernie4_5_VLRotaryEmbedding` | `model_executor/layers/rotary_embedding/ernie45_vl_rope.py` | `positions`、`query`、`key` |  | |
+| `FourierRotaryEmbedding` | `model_executor/layers/rotary_embedding/fope.py` | `positions`、`query`、`key`、`offsets` |  | |
+| `Gemma4RotaryEmbedding` | `model_executor/layers/rotary_embedding/gemma4_rope.py` | `positions`、`query`、`key` |  | |
+| `LinearScalingRotaryEmbedding` | `model_executor/layers/rotary_embedding/linear_scaling_rope.py` | `positions`、`query`、`key` |  | |
+| `Llama3RotaryEmbedding` | `model_executor/layers/rotary_embedding/llama3_rope.py` | `positions`、`query`、`key` |  | |
+| `Llama4VisionRotaryEmbedding` | `model_executor/layers/rotary_embedding/llama4_vision_rope.py` | `query`、`key` |  | |
+| `MRotaryEmbedding` | `model_executor/layers/rotary_embedding/mrope.py` | `positions`、`query`、`key`、`offsets` |  | |
+| `NTKScalingRotaryEmbedding` | `model_executor/layers/rotary_embedding/ntk_scaling_rope.py` | `positions`、`query`、`key` |  | |
+| `YaRNScalingRotaryEmbedding` | `model_executor/layers/rotary_embedding/yarn_scaling_rope.py` | `positions`、`query`、`key` |  | |
+| `SparseAttnIndexer` | `model_executor/layers/sparse_attn_indexer.py` | `hidden_states`、`q_quant`、`k`、`weights` | GLM-5.3、DSV4、DSV4.1、K3 | |
+| `FusedRMSNormGated` | `third_party/flash_linear_attention/ops/kda.py` | `x`、`g`、`residual`、`prenorm`、`residual_in_fp32` | K3 | |
+
+### 6.2 `pluggable_layers/`：通用的层类，39 个
+
+都在 `vllm/model_executor/layers/` 下。其中 25 个被重点模型的代码写到。13 个没有自己的 `forward`（router 和只当基类用的），按 2.5 第 5 条先不接。
+
+| 类 | 在 vLLM 的哪个文件 | `forward` 的参数 | 哪些重点模型写到 | AKLR |
+|---|---|---|---|---|
+| `SubstitutedRoutedExperts` | `model_executor/layers/fused_moe/expert_substitution.py` | 任意 |  | |
+| `RoutedExperts` | `model_executor/layers/fused_moe/routed_experts.py` | 任意 | DSV4、DSV4.1、K3、Muse、M3 | |
+| `AiterSharedRoutedFusedMoERouter` | `model_executor/layers/fused_moe/router/aiter_shared_routed_fused_moe_router.py` | 没有自己的 `forward` |  | |
+| `BaseRouter` | `model_executor/layers/fused_moe/router/base_router.py` | 没有自己的 `forward` | Muse | |
+| `CPURouter` | `model_executor/layers/fused_moe/router/cpu_router.py` | 没有自己的 `forward` |  | |
+| `CustomRoutingRouter` | `model_executor/layers/fused_moe/router/custom_routing_router.py` | 没有自己的 `forward` |  | |
+| `FusedMoERouter` | `model_executor/layers/fused_moe/router/fused_moe_router.py` | 没有自己的 `forward` | K3、Muse | |
+| `FusedTopKBiasRouter` | `model_executor/layers/fused_moe/router/fused_topk_bias_router.py` | 没有自己的 `forward` |  | |
+| `FusedTopKRouter` | `model_executor/layers/fused_moe/router/fused_topk_router.py` | 没有自己的 `forward` |  | |
+| `GateLinear` | `model_executor/layers/fused_moe/router/gate_linear.py` | `x` | GLM-5.3、DSV4、DSV4.1、K3、Muse、M3 | |
+| `GroupedTopKRouter` | `model_executor/layers/fused_moe/router/grouped_topk_router.py` | 没有自己的 `forward` |  | |
+| `RoutingSimulatorRouter` | `model_executor/layers/fused_moe/router/routing_simulator_router.py` | 没有自己的 `forward` | K3、Muse | |
+| `ZeroExpertRouter` | `model_executor/layers/fused_moe/router/zero_expert_router.py` | 没有自己的 `forward` | K3、Muse | |
+| `MoERunner` | `model_executor/layers/fused_moe/runner/moe_runner.py` | `hidden_states`、`router_logits`、`input_ids`、`shared_experts_input` | K3、Muse | |
+| `MoERunnerInterface` | `model_executor/layers/fused_moe/runner/moe_runner_interface.py` | `hidden_states`、`router_logits`、`input_ids`、`shared_experts_input` | K3、Muse | |
+| `ColumnParallelLinear` | `model_executor/layers/linear.py` | `input_` | GLM-5.3、DSV4、DSV4.1、K3、Muse | |
+| `DCPGroupColumnParallelLinear` | `model_executor/layers/linear.py` | `input_` | GLM-5.3 | |
+| `KimiK3MergedQKVGateLinear` | `model_executor/layers/linear.py` | `input_` | K3 | |
+| `LinearBase` | `model_executor/layers/linear.py` | 没有自己的 `forward` | GLM-5.3、DSV4、DSV4.1、K3、Muse | |
+| `MergedColumnParallelLinear` | `model_executor/layers/linear.py` | `input_` | GLM-5.3、DSV4、DSV4.1、K3、Muse、M3 | |
+| `MinimaxM3QKVParallelLinearWithIndexer` | `model_executor/layers/linear.py` | `input_` | M3 | |
+| `QKVParallelLinear` | `model_executor/layers/linear.py` | `input_` | GLM-5.3、DSV4.1、K3、Muse、M3 | |
+| `ReplicatedLinear` | `model_executor/layers/linear.py` | `x` | GLM-5.3、DSV4、DSV4.1、K3、Muse、M3 | |
+| `RowParallelLinear` | `model_executor/layers/linear.py` | `input_` | GLM-5.3、DSV4、DSV4.1、K3、Muse、M3 | |
+| `StackedColumnParallelLinear` | `model_executor/layers/linear.py` | `input_` | GLM-5.3、DSV4、DSV4.1 | |
+| `LogitsProcessor` | `model_executor/layers/logits_processor.py` | `lm_head`、`hidden_states`、`embedding_bias`、`skip_gather` | GLM-5.3、DSV4、DSV4.1、K3、Muse、M3 | |
+| `GatedDeltaNetAttention` | `model_executor/layers/mamba/gdn/base.py` | 没有自己的 `forward` | K3 | |
+| `KimiGatedDeltaNetAttention` | `model_executor/layers/mamba/gdn/kimi_gdn_linear_attn.py` | `hidden_states`、`positions` | K3 | |
+| `_KimiGDNMergedColumnParallelLinear` | `model_executor/layers/mamba/gdn/kimi_gdn_linear_attn.py` | `input_` | K3 | |
+| `OlmoHybridGatedDeltaNetAttention` | `model_executor/layers/mamba/gdn/olmo_gdn_linear_attn.py` | `hidden_states` |  | |
+| `QwenGatedDeltaNetAttention` | `model_executor/layers/mamba/gdn/qwen_gdn_linear_attn.py` | `hidden_states` |  | |
+| `BailingMoELinearAttention` | `model_executor/layers/mamba/linear/bailing_linear_attn.py` | `hidden_states`、`output`、`positions` |  | |
+| `LinearAttention` | `model_executor/layers/mamba/linear/base.py` | 没有自己的 `forward` |  | |
+| `MambaMixer2` | `model_executor/layers/mamba/mamba_mixer2.py` | `hidden_states`、`mup_vector` |  | |
+| `ShortConv` | `model_executor/layers/mamba/short_conv.py` | `hidden_states`、`output` |  | |
+| `MultiHeadLatentAttentionWrapper` | `model_executor/layers/mla.py` | `positions`、`hidden_states`、`llama_4_scaling`、`skip_o_proj` | GLM-5.3、K3 | |
+| `VitMropeSetup` | `model_executor/layers/rotary_embedding/mrope_vit_setup.py` | `inv_freq_t`、`inv_freq_h`、`inv_freq_w`、`grid_thw`、`spatial_merge_size` |  | |
+| `ParallelLMHead` | `model_executor/layers/vocab_parallel_embedding.py` | `input_` | GLM-5.3、DSV4、DSV4.1、K3、Muse、M3 | |
+| `VocabParallelEmbedding` | `model_executor/layers/vocab_parallel_embedding.py` | `input_` | GLM-5.3、DSV4、DSV4.1、K3、Muse、M3 | |
+
+### 6.3 `models/`：重点模型
+
+每个重点模型在 vLLM 0.35.0 里的架构名，和 ROCm 上用的模型类（文件相对 `vllm/models/`）。架构名就是 `models/` 下登记时用的名字。
+
+| 模型 | 架构名 | ROCm 上的模型类 | vLLM 自带的 AMD mono | AKLR |
+|---|---|---|---|---|
+| GLM-5.2、GLM-5.3 | `GlmMoeDsaForCausalLM` | `DeepseekV32ForCausalLM`，`deepseek_v32/amd/model.py` | 没有 | |
+| DeepSeek-V4 Flash | `DeepseekV4ForCausalLM` | `DeepseekV4ForCausalLM`，`deepseek_v4/amd/model.py` | 有 | |
+| DeepSeek-V4.1 Flash | `DeepseekV41ForCausalLM` | `DeepseekV41ForCausalLM`，`deepseek_v41/amd/vl_model.py` | 有 | |
+| Kimi-K3 | `KimiK3ForConditionalGeneration`，里面的文本模型是 `KimiLinearForCausalLM` | `KimiK3ForConditionalGeneration`，`kimi_k3/amd/model.py`；`KimiLinearForCausalLM`，`kimi_k3/amd/linear.py` | 有 | |
+| Kimi-K3.1 | `KimiK31ForConditionalGeneration`，文本模型同上 | 和 Kimi-K3 是同一个类 | 有 | |
+| Muse | `MuseSparkForConditionalGeneration` | `MuseSparkForConditionalGeneration`，`muse_spark/amd/multimodal.py` | 有 | |
+| MiniMax-M3 | `MiniMaxM3SparseForCausalLM`、`MiniMaxM3SparseForConditionalGeneration` | 同名的两个类，`minimax_m3/amd/model.py` | 有 | |
+
+草稿模型是另外的架构名，要另外登记：
+
+| 模型 | 草稿模型的架构名 | ROCm 上的类 | 被编译 |
+|---|---|---|---|
+| GLM-5.2、GLM-5.3 | `DeepseekV32MTPModel` | `DeepseekV32MTP`，`deepseek_v32/amd/mtp.py` | 否 |
+| DeepSeek-V4 Flash | `DeepSeekV4MTPModel`、`DSparkDraftModel` | `DeepSeekV4MTP`，`deepseek_v4/amd/mtp.py`；`DSparkDeepseekV4ForCausalLM`，`deepseek_v4/amd/dspark.py` | 否 |
+| DeepSeek-V4.1 Flash | `DSparkV41DraftModel` | `DSparkDeepseekV4ForCausalLM`，`deepseek_v41/amd/dspark.py` | 否 |
+| Kimi-K3、Kimi-K3.1 | `KimiK3MTPModel` | `KimiK3MTP`，`kimi_k3/amd/mtp.py` | 否 |
+| Muse | `MuseSparkDSparkModel` | `MuseSparkDSparkForCausalLM`，`muse_spark/amd/dspark.py` | 是 |
+| MiniMax-M3 | `MiniMaxM3MTP`、`DSparkMiniMaxDraftModel` | `MiniMaxM3MTP`，`minimax_m3/amd/mtp.py`；`MiniMaxM3DSparkForCausalLM`，`minimax_m3/common/dspark.py` | MTP 否，DSpark 是 |
+
+模型自己的算子类和层类：vLLM 放在这个模型目录里的，和重点模型用到的老文件里的。它们能用换算子类、换层的类的办法换进 vLLM，代码放在 `models/` 下这个模型的目录里。
+
+| 模型 | 算子类 | 层类 |
+|---|---|---|
+| GLM-5.2、GLM-5.3 | | `DeepSeekV2FusedQkvAProjLinear`，在老的 `model_executor/models/deepseek_v2.py` 里 |
+| DeepSeek-V4 Flash | | `DeepseekV4HeterogeneousSharedRoutedExperts`、`DeepseekV4GroupedWoA`、`DeepseekV4CompressorKVScoreLinear` |
+| DeepSeek-V4.1 Flash | `Gfx942SparseAttnIndexer` | 用 DeepSeek-V4 Flash 的那三个 |
+| Kimi-K3、Kimi-K3.1 | | `KimiK3DeltaAttention`、`ROCmLatentMoERunner`、`KimiRoutedInputLinear`、`KimiK3MultiHeadLatentAttentionWrapper` |
+| Muse | `MuseSparkUnquantizedFusedMoE` | `MuseMoERunner`、`MuseSparkRoutedExperts`、`MuseSparkQKVOGateParallelLinear`、`MuseSparkConsolidatedRoutedExperts`、`MuseSparkRouter`（没有自己的 `forward`） |
+| MiniMax-M3 | | |
+
+- 主模型在 ROCm 上默认都不被编译（第 4 节）。
+- GLM-5.2 和 GLM-5.3 是同一个架构名。按架构名登记，两个模型会一起换掉，要在模型类里自己区分。
+- 类和文件是在 vLLM 0.35.0 的 ROCm 镜像里查的。哪个模型对应哪个架构名：GLM-5.2、DeepSeek-V4、Kimi-K3、Kimi-K3.1、Muse、MiniMax-M3 来自 vLLM 的文档；GLM-5.3 和 DeepSeek-V4.1 Flash 是按名字和旁证推的，没有读模型的 `config.json`。哪个模型默认用哪个草稿模型，没有核实。
+
+## 7 附：vLLM 官方支持的 plugin
 
 来自 vLLM 0.35.0 的代码和文档。
 
@@ -308,17 +488,17 @@ vLLM 没有提供的：
 - 替换层或模型里某一个方法的入口。
 - 通用的打补丁工具。SGLang 有 `HookRegistry`，vLLM 没有。
 
-## 7 附：main 上 vLLM 的 38 个挂点
+## 8 附：main 上 vLLM 的 38 个挂点
 
 按现在的方案看（根据 2026-12-11 的调研归的类，没有重新逐个读代码）：
 
 | 归类 | 个数 | 怎么处理 |
 |---|---|---|
-| 直接符合 | 2（Kimi K3 的 `kda_core`、`attn_res`） | 可以搬 |
+| 直接符合 | 2（Kimi-K3 的 `kda_core`、`attn_res`） | 可以搬 |
 | 想做的事合理，接法不行：算子跨了 vLLM 的几个函数，用几个挂点传状态 | 23 | 放进 `models/` 下这个模型的目录里重做。其中不少 vLLM 0.35.0 自己已经做了，不用重做 |
 | 把 vLLM 通用的 GEMM 改走 aiter | 5 | 删，这是 `aiter/` 的事 |
 | 不是算子：发通知、改元数据、改多卡通信 | 8 | 删，大多是为了配合上面 23 个才存在的 |
 
-另有 2 个挂点没算在 38 个里：Kimi K3 的 `layer_post` 用自己写的 `graph_route` 声明的，没有归类。
+另有 2 个挂点没算在 38 个里：Kimi-K3 的 `layer_post` 用自己写的 `graph_route` 声明的，没有归类。
 
-main 在 vLLM 上只做了 Kimi K3 和 Muse Spark，没有给 GLM-5.3 做专门的东西。
+main 在 vLLM 上只做了 Kimi-K3 和 Muse，没有给 GLM-5.3 做专门的东西。
