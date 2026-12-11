@@ -37,19 +37,21 @@ partials = Axis(name="partials", description="entries of reduce_partial_map")
 SCHEDULE = "aiter's schedule of this call, made by get_mla_metadata_v1; a kernel with its own may ignore it: "
 
 
-def only(value: object, description: str) -> Scalar:
+def fixed_scalar(value: object, description: str) -> Scalar:
     """A switch of the function taken at one value: at another the function computes otherwise, or by
     another kernel, which this operator has no reference for.
     """
     return Scalar(type=type(value), values=(value,), description=description, optional=True, default=value)
 
 
-def left_out(description: str) -> Scalar:
+def unused_scalar(description: str) -> Scalar:
     """A parameter of the function taken only left out, None: what it is for, this operator does not do."""
     return Scalar(type=type(None), values=(None,), description=description, optional=True, default=None)
 
 
 class MlaDecodeFwd(Operator):
+    """aiter's MLA attention of a decode step."""
+
     name = "aiter.mla_decode_fwd@1"
     requires = {"aiter": "==0.1.30"}
     definition = Definition(
@@ -93,17 +95,17 @@ class MlaDecodeFwd(Operator):
             "max_seqlen_q": Scalar(type=int, values=(1,), description="the most queries of a row"),
             # with pages of 64, aiter's kernel for these calls (fp8, 16 heads, gfx950, 0.1.30) reads each
             # page's first entry and no more
-            "page_size": only(1, "KV entries a page holds"),
-            "nhead_kv": only(1, "KV heads"),
+            "page_size": fixed_scalar(1, "KV entries a page holds"),
+            "nhead_kv": fixed_scalar(1, "KV heads"),
             "sm_scale": Scalar(
                 type=float,
                 description="the scores' factor before the softmax; None is d_qk ** -0.5",
                 optional=True,
                 default=None,
             ),
-            "logit_cap": only(0.0, "no cap on the scores"),
-            "num_kv_splits": left_out("the parts to compute a row's KV in, for aiter's own kernels"),
-            "num_kv_splits_indptr": left_out("with num_kv_splits"),
+            "logit_cap": fixed_scalar(0.0, "no cap on the scores"),
+            "num_kv_splits": unused_scalar("the parts to compute a row's KV in, for aiter's own kernels"),
+            "num_kv_splits_indptr": unused_scalar("with num_kv_splits"),
             "work_meta_data": Tensor(
                 shape=(work_meta,), dtypes=(torch.uint64,), description=SCHEDULE + "its header", optional=True
             ),
@@ -127,22 +129,26 @@ class MlaDecodeFwd(Operator):
             ),
             "q_scale": Tensor(shape=(), dtypes=FP32, description="q's scale: q is q * q_scale"),
             "kv_scale": Tensor(shape=(), dtypes=FP32, description="kv_buffer's scale"),
-            "intra_batch_mode": only(False, "a mode of aiter's schedule"),
-            "return_logits": only(False, "logits not asked for"),
-            "return_lse": only(False, "lse not asked for"),
-            "g_kv_indptr": left_out("context parallel: the rows' global KV lengths"),
-            "cp_world_size": only(1, "context parallel: off"),
-            "cp_rank": only(0, "context parallel: off"),
-            "causal": only(True, "a query sees the KV up to its own; one query a row sees all of its row's"),
-            "kv_layout": only("token_major", "the KV entries' byte layout: an entry's values in order"),
-            "seq_lens": left_out("with the kv_shuffled layout"),
-            "page_table": left_out("with the kv_shuffled layout"),
-            "kv_csr_layout": only("page", "kv_indices holds page numbers"),
-            "fast_mode": only(True, "a mode of aiter's schedule"),
-            "q_aux": left_out("nvfp4"),
-            "kv_aux": left_out("nvfp4"),
-            "nvfp4_params": left_out("nvfp4"),
-            "nvfp4_lse": left_out("nvfp4"),
+            "intra_batch_mode": fixed_scalar(False, "a mode of aiter's schedule"),
+            "return_logits": fixed_scalar(False, "logits not asked for"),
+            "return_lse": fixed_scalar(False, "lse not asked for"),
+            "g_kv_indptr": unused_scalar("context parallel: the rows' global KV lengths"),
+            "cp_world_size": fixed_scalar(1, "context parallel: off"),
+            "cp_rank": fixed_scalar(0, "context parallel: off"),
+            "causal": fixed_scalar(
+                True, "a query sees the KV up to its own; one query a row sees all of its row's"
+            ),
+            "kv_layout": fixed_scalar(
+                "token_major", "the KV entries' byte layout: an entry's values in order"
+            ),
+            "seq_lens": unused_scalar("with the kv_shuffled layout"),
+            "page_table": unused_scalar("with the kv_shuffled layout"),
+            "kv_csr_layout": fixed_scalar("page", "kv_indices holds page numbers"),
+            "fast_mode": fixed_scalar(True, "a mode of aiter's schedule"),
+            "q_aux": unused_scalar("nvfp4"),
+            "kv_aux": unused_scalar("nvfp4"),
+            "nvfp4_params": unused_scalar("nvfp4"),
+            "nvfp4_lse": unused_scalar("nvfp4"),
         },
         outputs={
             "logits": Tensor(

@@ -393,6 +393,8 @@ MOE_INPUTS = (
 
 
 class Glm53DenseIndexLayer(Glm53SelectingLayer):
+    """A dense layer of GLM-5.3 that selects its own KV."""
+
     name = "sglang.glm53_dense_index_layer@1"
     requires = {"sglang": "==1.0.0"}
     definition = Definition(
@@ -414,6 +416,8 @@ class Glm53DenseIndexLayer(Glm53SelectingLayer):
 
 
 class Glm53MoeIndexLayer(Glm53SelectingLayer):
+    """An MoE layer of GLM-5.3 that selects its own KV."""
+
     name = "sglang.glm53_moe_index_layer@1"
     requires = {"sglang": "==1.0.0"}
     definition = Definition(
@@ -430,6 +434,8 @@ class Glm53MoeIndexLayer(Glm53SelectingLayer):
 
 
 class Glm53MoeLayer(Glm53Layer):
+    """An MoE layer of GLM-5.3 that attends the KV it is handed."""
+
     name = "sglang.glm53_moe_layer@1"
     requires = {"sglang": "==1.0.0"}
     definition = Definition(

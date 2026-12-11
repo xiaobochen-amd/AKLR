@@ -19,6 +19,8 @@ eh_cols = Axis(name="eh_cols", description="eh_proj's input: a row's normalized 
 
 
 class Glm53NextnEntry(DistOperator):
+    """The input of the layer of GLM-5.3's draft model."""
+
     name = "sglang.glm53_nextn_entry@1"
     requires = {"sglang": "==1.0.0"}
     definition = Definition(

@@ -30,6 +30,8 @@ one = Axis(name="one", description="1, where the function's tensors have an axis
     version="==1.0.0",
 )
 class SparseMlaFwd(Operator):
+    """sglang's sparse MLA attention, triton_sparse_mla_fwd."""
+
     name = "sglang.triton_sparse_mla_fwd@1"
     requires = {"sglang": "==1.0.0"}
     definition = Definition(

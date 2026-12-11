@@ -17,6 +17,8 @@ vocab = Axis(name="vocab", description="the vocabulary: every rank's rows")
 
 
 class Glm53Head(DistOperator):
+    """GLM-5.3's output layer: the logits of hidden states."""
+
     name = "sglang.glm53_head@1"
     requires = {"sglang": "==1.0.0"}
     definition = Definition(

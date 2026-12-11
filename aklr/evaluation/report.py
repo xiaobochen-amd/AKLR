@@ -9,7 +9,7 @@ from aklr.core.kernel import Results, TaskResult, qualified, speedup
 from aklr.core.operator import FixedValue, RangeValue, TensorValue, Value
 
 VERDICTS = {True: "pass", False: "FAIL", None: "measured"}
-WIDTH = 110  # a JSON dict or list this long or shorter is written on one line, as code is
+ONE_LINE_WIDTH = 110  # a JSON dict or list this long or shorter is written on one line, as code is
 
 
 def write_results(results: Results, directory: Path) -> None:
@@ -68,9 +68,9 @@ def _shown(value: Value) -> str:
 
 
 def _dumps(value: Any, indent: int = 0) -> str:
-    """value as JSON, a dict or list on one line when it fits in WIDTH, else an entry a line."""
+    """value as JSON, a dict or list on one line when it fits in ONE_LINE_WIDTH, else an entry a line."""
     flat = json.dumps(value)
-    if not isinstance(value, dict | list) or indent + len(flat) <= WIDTH:
+    if not isinstance(value, dict | list) or indent + len(flat) <= ONE_LINE_WIDTH:
         return flat
     pad = " " * (indent + 2)
     if isinstance(value, dict):

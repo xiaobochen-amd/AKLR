@@ -40,7 +40,7 @@ def sglang_sum(monkeypatch):
 
 def install(monkeypatch, *hooks):
     """What sglang does at its start with the plugin, these the hooks declared: registered, then applied."""
-    monkeypatch.setattr(kernels, "declared", lambda: list(hooks))
+    monkeypatch.setattr(kernels, "declared_hooks", lambda: list(hooks))
     kernels.install()
     hook_registry.HookRegistry.apply_hooks()
 
@@ -89,15 +89,19 @@ def test_a_function_two_hooks_name_is_refused(operator, sglang_sum, monkeypatch)
 
 
 def test_the_decorator_declares_the_operator_and_leaves_it_as_it_is(operator, monkeypatch):
-    monkeypatch.setattr(kernels, "_declared", kernels.declared())  # a copy: the hook is gone after the test
+    monkeypatch.setattr(
+        kernels, "_declared", kernels.declared_hooks()
+    )  # a copy: the hook is gone after the test
     hook = SglKernelHook(target=TARGET, operator=operator, version=">=0")
     attributes = dict(vars(operator))
     assert sgl_kernel_hook(target=TARGET, version=">=0")(operator) is operator
     assert dict(vars(operator)) == attributes
     assert kernels._declared[-1] == hook
-    assert hook not in kernels.declared()  # the operator is not defined under aklr/plugins/sglang/kernels
+    assert (
+        hook not in kernels.declared_hooks()
+    )  # the operator is not defined under aklr/plugins/sglang/kernels
 
 
 def test_every_function_the_plugin_serves_here_may_be_served():
-    assert kernels.declared()
+    assert kernels.declared_hooks()
     kernels.install()  # the hooks as declared: raises for a function its operator is not

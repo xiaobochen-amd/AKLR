@@ -27,7 +27,7 @@ CACHES_MB = (ROTATING_BUFFER_MB, 4096)
 
 class MlaDecodeFwdInitializer(Initializer):
     """Inputs as vLLM makes them, one group per step of the workload's traces. A trace is of a model and its
-    traffic, whatever engine serves it, as main's serving traces are (assets/traces): its first line what the
+    traffic, whatever engine serves it: its first line what the
     model fixes, then a line per step, each request's [q, kv], its query rows and the KV its last row sees.
 
         {"model": "zai-org/GLM-5.3", "topk": 2048}

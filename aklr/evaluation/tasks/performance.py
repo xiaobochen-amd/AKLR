@@ -10,14 +10,14 @@ from aklr.core.kernel import Kernel, TaskResult, build
 from aklr.core.operator import Operator, Workload
 from aklr.evaluation.tasks.base import Task, for_each_kernel, input_groups
 
-PROFILES = 5  # of the kernel and of the baseline, in turn, on each group of inputs
+PROFILE_ROUNDS = 5  # of the kernel and of the baseline, in turn, on each group of inputs
 
 
 class PerformanceTask(Task):
-    """How long the kernel and the baseline take: on each group of inputs each timed PROFILES times, in turn,
-    the median kept; over the groups, the geometric mean, whose ratio is the geometric mean of the groups'
-    speedups. Only measured; qualified judges it. A baseline that raises leaves its workload unmeasured, the
-    reason written, and so not qualified; the kernel's other workloads are timed all the same.
+    """How long the kernel and the baseline take: on each group of inputs each timed PROFILE_ROUNDS times, in
+    turn, the median kept; over the groups, the geometric mean, whose ratio is the geometric mean of the
+    groups' speedups. Only measured; qualified judges it. A baseline that raises leaves its workload
+    unmeasured, the reason written, and so not qualified; the kernel's other workloads are timed all the same.
     """
 
     name = "performance"
@@ -46,7 +46,7 @@ def _time_workload(
     kernel_ms, baseline_ms = [], []
     for group in input_groups(operator, workload, seeds):
         kernel_times, baseline_times = [], []
-        for _ in range(PROFILES):
+        for _ in range(PROFILE_ROUNDS):
             kernel_times.append(baseline.profile(function, group).ms)
             try:
                 baseline_times.append(baseline.profile(baseline.run, group).ms)

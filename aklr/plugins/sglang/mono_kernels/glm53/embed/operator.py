@@ -14,6 +14,8 @@ d_model = Axis(name="d_model", description="values of an embedding")
 
 
 class Glm53Embed(DistOperator):
+    """GLM-5.3's token embedding."""
+
     name = "sglang.glm53_embed@1"
     requires = {"sglang": "==1.0.0"}
     definition = Definition(

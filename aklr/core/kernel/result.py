@@ -8,7 +8,7 @@ from aklr.core.operator import Operator, Workload
 
 MIN_SPEEDUP = 1.05
 # what a kernel must pass on a workload to be used there
-REQUIRED = ("static_check", "correctness", "cudagraph", "torch_compile")
+REQUIRED_TASKS = ("static_check", "correctness", "cudagraph", "torch_compile")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -116,12 +116,12 @@ def speedup(result: Result) -> float | None:
 
 
 def qualified(result: Result) -> bool:
-    """Whether the kernel may be used on this workload, the one rule for the runtime and for CI: every task
-    in REQUIRED passed and the kernel is at least MIN_SPEEDUP times as fast. A task that did not run has not
-    passed. Whether the baseline was right does not count: a wrong one is reported, to be looked into, and the
-    kernel is judged by the reference all the same.
+    """Whether the kernel may be used on this workload, the one rule for the runtime and for CI: every task in
+    REQUIRED_TASKS passed and the kernel is at least MIN_SPEEDUP times as fast. A task that did not run has
+    not passed. Whether the baseline was right does not count: a wrong one is reported, to be looked into, and
+    the kernel is judged by the reference all the same.
     """
-    for name in REQUIRED:
+    for name in REQUIRED_TASKS:
         task_result = result.task(name)
         if task_result is None or not task_result.passed:
             return False

@@ -76,7 +76,7 @@ body.__signature__ = signature  # type: ignore[attr-defined]  # a function's typ
 ### 3.1 命名
 
 1. 名字要让人看出它做什么或是什么。`collect_layer_weights` 比 `weights` 好，`MAX_KV_CACHE_BYTES` 比 `KV_BYTES` 好。
-2. 常量用 `UPPER_CASE`。
+2. 常量用 `UPPER_CASE`。例外：Operator 的轴用轴的名字，小写，比如 `rows = Axis(name="rows")`。
 3. 只在本文件里用的函数、类、常量，名字前加下划线。别的文件要用的不加。
 4. 一个名字在一个包里只有一个意思。不要在一个文件里用 `_layers` 表示方法，在另一个文件里表示字典。
 5. 实现别的库的接口时，用那个库的名字。比如 SGLang 的字段叫 `config_disable_reasons`，实现它的函数也叫这个名字。
@@ -84,7 +84,7 @@ body.__signature__ = signature  # type: ignore[attr-defined]  # a function's typ
 
 ### 3.2 文件和函数
 
-1. 文件里的内容按类别放在一起，顺序固定：常量、函数、类。不要混着放。
+1. 文件里同类的东西放在一起，不要混着放。先后顺序不规定，被别的地方用到的写在前面。
 2. 不同的模型、不同的 Operator 之间可以有相同的代码。各写各的，互不依赖，改一个不会影响另一个。
 3. 同一个模型或同一个 Operator 内部，必须保持一致的逻辑只写一处。比如同一个上限检查、同一种输入的取法。
 4. 不留用不到的代码，不为“以后可能用到”写代码。

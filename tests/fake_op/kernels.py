@@ -10,7 +10,7 @@ from pathlib import Path
 import torch
 
 from aklr.core.kernel import Kernel, Result, Results, TaskResult
-from aklr.core.kernel.result import REQUIRED
+from aklr.core.kernel.result import REQUIRED_TASKS
 from aklr.core.operator import Operator
 from aklr.core.platform.device import arch
 from tests.fake_op.operator import Sum
@@ -50,7 +50,7 @@ def results_file(operator: type[Operator], kernel_id: str, kernel: dict, speedup
     pass passed, and the kernel that many times as fast as the baseline.
     """
     read = Kernel.from_json(kernel_id, operator, kernel)
-    passed = [TaskResult(task=task, passed=True, metrics={}) for task in REQUIRED]
+    passed = [TaskResult(task=task, passed=True, metrics={}) for task in REQUIRED_TASKS]
     timed = [
         TaskResult(task="performance", passed=None, metrics={"kernel_ms": 1.0, "baseline_ms": speedup})
         for speedup in speedups

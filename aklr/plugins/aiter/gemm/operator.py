@@ -28,6 +28,8 @@ k_blocks = Axis(name="k_blocks", description="ceil(k / 128): one scale per 128 v
 
 
 class GemmA8W8BlockscaleBpreshuffle(Operator):
+    """aiter's fp8 GEMM with block scales, on a weight shuffled beforehand."""
+
     name = "aiter.gemm_a8w8_blockscale_bpreshuffle@2"
     requires = {"aiter": "==0.1.30"}
     definition = Definition(
@@ -83,6 +85,8 @@ class GemmA8W8BlockscaleBpreshuffle(Operator):
 
 
 class GemmA8W8Blockscale(Operator):
+    """aiter's fp8 GEMM with block scales."""
+
     name = "aiter.gemm_a8w8_blockscale@1"
     requires = {"aiter": "==0.1.30"}
     definition = Definition(

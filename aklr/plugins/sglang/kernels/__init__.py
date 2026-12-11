@@ -56,7 +56,7 @@ def sgl_kernel_hook(*, target: str, version: str) -> Callable[[T], T]:
     return declare
 
 
-def declared() -> list[SglKernelHook]:
+def declared_hooks() -> list[SglKernelHook]:
     """The hooks of the operators defined under this directory, in the operator.py of each directory that
     has one, which are imported for it. A hook declared elsewhere is not among them.
     """
@@ -81,7 +81,7 @@ def install() -> None:
     )
 
     served: dict[str, type[Operator]] = {}  # by the function
-    for hook in declared():
+    for hook in declared_hooks():
         # once each: the two mostly miss the same version
         missed = dict.fromkeys(unmet({"sglang": hook.version}) + unmet(hook.operator.requires))
         if missed:
