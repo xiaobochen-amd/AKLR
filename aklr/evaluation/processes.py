@@ -137,5 +137,5 @@ def _child(fn: Callable[[Any], Any], item: Any, device: int, send: Connection) -
     try:
         with torch.device("cuda", device):
             send.send((False, fn(item)))
-    except Exception as e:  # sent as text: not every exception pickles
+    except Exception as e:  # noqa: BLE001 - whatever fn raises is sent on as text: not every exception pickles
         send.send((True, f"{type(e).__name__}: {e}"))

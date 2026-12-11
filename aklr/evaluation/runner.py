@@ -102,14 +102,16 @@ def _read_kernel(path: Path) -> tuple[Kernel, type[Operator]]:
         raise ValueError(f"{path} is not in an operator's impls/<arch>/: there is no {operator_file}")
     module = _imported(operator_file)
     for value in vars(module).values():  # the operators defined in it, as aklr.plugins takes them
-        if isinstance(value, type) and issubclass(value, Operator) and value.__module__ == module.__name__:
-            if getattr(value, "name", None) == data["operator"]:
-                kernel = Kernel.from_json(path.stem, value, data)
-                if kernel.arch != directory.name:
-                    raise ValueError(
-                        f"{path}: the kernel is for {kernel.arch}, its directory for {directory.name}"
-                    )
-                return kernel, value
+        defined_here = (
+            isinstance(value, type) and issubclass(value, Operator) and value.__module__ == module.__name__
+        )
+        if defined_here and getattr(value, "name", None) == data["operator"]:
+            kernel = Kernel.from_json(path.stem, value, data)
+            if kernel.arch != directory.name:
+                raise ValueError(
+                    f"{path}: the kernel is for {kernel.arch}, its directory for {directory.name}"
+                )
+            return kernel, value
     raise ValueError(f"{path} is a kernel of {data['operator']}, which {operator_file} does not define")
 
 

@@ -44,16 +44,33 @@ include = ["aklr", "aklr.*"]
 line-length = 110
 
 [tool.ruff.lint]
-select = ["B", "D209", "F", "I", "W"]
+# docs/code_style.md, section 2, tells what each group is for
+select = [
+    "E", "W", "F", "I", "B", "N", "A", "UP", "SIM", "C4", "PIE", "RET", "RUF", "BLE", "ERA", "T20", "ANN",
+    "C90", "D209", "PGH003", "PGH004",
+]
 ignore = [
+    # ANN401: an object of an engine's (sglang, vLLM, aiter) has no type to import where lint runs.
+    "ANN401",
     # B007: unused loop control variable is common and low-risk here.
     "B007",
     # B028: explicit stacklevel on every warnings.warn is noisy; skip it.
     "B028",
+    # N803: an Operator's inputs are named as the engine's function names them (XQ, WQ).
+    "N803",
+    # RUF012: an Operator declares its requires and criteria as class-level dicts, read and never changed.
+    "RUF012",
+    # SIM905: a table of expected words is easier to read as one string split.
+    "SIM905",
 ]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 15
 
 [tool.ruff.lint.per-file-ignores]
 "__init__.py" = ["F401"]
+# a test's helpers and fakes are read with the test, not called by others
+"tests/**" = ["ANN"]
 
 [tool.mypy]
 files = ["aklr"]

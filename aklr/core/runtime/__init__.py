@@ -4,9 +4,9 @@
 from aklr.core.runtime.dispatch import Choice, api, custom_op, select
 
 __all__ = [
+    "Choice",
     # dispatch
     "api",
     "custom_op",
     "select",
-    "Choice",
 ]

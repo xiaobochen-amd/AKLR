@@ -83,9 +83,9 @@ def _quantized(workload: Workload, seed: int) -> list[dict[str, Any]]:
         m, n, k = sizes["m"], sizes["n"], sizes["k"]
         x = spread(torch.randn(m, k, generator=generator), 1, generator)
         w = spread(torch.randn(n, k, generator=generator) * 0.02, 128, generator)
-        XQ, x_scale = quantize(x, 1, dtypes["XQ"], dtypes["x_scale"])
-        WQ, w_scale = quantize(w, 128, dtypes["WQ"], dtypes["w_scale"])
-        groups.append({"XQ": XQ, "WQ": WQ, "x_scale": x_scale, "w_scale": w_scale} | scalars)
+        xq, x_scale = quantize(x, 1, dtypes["XQ"], dtypes["x_scale"])
+        wq, w_scale = quantize(w, 128, dtypes["WQ"], dtypes["w_scale"])
+        groups.append({"XQ": xq, "WQ": wq, "x_scale": x_scale, "w_scale": w_scale} | scalars)
     return groups
 
 

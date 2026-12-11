@@ -54,7 +54,7 @@ def main() -> None:
         parser.error("no kernel file to evaluate")
     for results in evaluate(paths, tasks, devices, args.seed, args.repeats):
         write_results(results, args.out)
-        print(report(results))
+        print(report(results))  # noqa: T201 - the command prints its report to the terminal
 
 
 if __name__ == "__main__":

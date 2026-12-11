@@ -10,34 +10,34 @@ from aklr.core.operator.reference import Correctness, DistReference, Reference
 from aklr.core.operator.workload import FixedValue, RangeValue, ScalarValue, TensorValue, Value, Workload
 
 __all__ = [
-    # operator
-    "Operator",
-    "DistOperator",
-    # definition
-    "Definition",
     "Axis",
-    "Tensor",
-    "Scalar",
-    # reference
-    "Reference",
-    "DistReference",
+    # baseline
+    "Baseline",
     "Correctness",
     # criteria
     "Criterion",
-    "SNRCriterion",
-    "ToleranceCriterion",
-    "EqualCriterion",
-    # baseline
-    "Baseline",
+    # definition
+    "Definition",
     "DistBaseline",
-    "Performance",
+    "DistOperator",
+    "DistReference",
+    "EqualCriterion",
+    "FixedValue",
     # initializer
     "Initializer",
+    # operator
+    "Operator",
+    "Performance",
+    "RangeValue",
+    # reference
+    "Reference",
+    "SNRCriterion",
+    "Scalar",
+    "ScalarValue",
+    "Tensor",
+    "TensorValue",
+    "ToleranceCriterion",
+    "Value",
     # workload
     "Workload",
-    "Value",
-    "FixedValue",
-    "RangeValue",
-    "TensorValue",
-    "ScalarValue",
 ]

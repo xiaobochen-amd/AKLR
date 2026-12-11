@@ -65,9 +65,9 @@ class DistReference(Reference):
     """
 
     @classmethod
-    def setup(cls) -> None:  # noqa: B027 - an operator's own to write
+    def setup(cls) -> None:
         """Before a process's first call: what the reference needs beyond the group. Nothing by default."""
 
     @classmethod
-    def teardown(cls) -> None:  # noqa: B027 - an operator's own to write
+    def teardown(cls) -> None:
         """After a process's last call: undoes setup."""

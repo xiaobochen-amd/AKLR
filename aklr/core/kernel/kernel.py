@@ -34,9 +34,9 @@ class Kernel:
     sources: dict[str, str]  # file -> source
 
     @classmethod
-    def from_json(cls, id: str, operator: type[Operator], data: dict[str, Any]) -> "Kernel":
+    def from_json(cls, kernel_id: str, operator: type[Operator], data: dict[str, Any]) -> "Kernel":
         """A kernel from JSON, every field checked. Whoever reads the file adds its path to what is raised."""
-        if not re.fullmatch(r"[0-9a-f]{8}", id):
+        if not re.fullmatch(r"[0-9a-f]{8}", kernel_id):
             raise ValueError(f"id {id!r} is not 8 hex digits")
         if data["operator"] != operator.name:
             raise ValueError(f"a kernel of {data['operator']}, not {operator.name}")
@@ -44,7 +44,7 @@ class Kernel:
         if not isinstance(authors, list) or not all(isinstance(author, str) for author in authors):
             raise ValueError(f"authors {authors!r} is not a list of GitHub user names")
         kernel = cls(
-            id=id,
+            id=kernel_id,
             operator=operator.name,
             description=data["description"],
             authors=tuple(authors),

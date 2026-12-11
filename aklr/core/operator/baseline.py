@@ -77,13 +77,13 @@ class DistBaseline(Baseline):
     """
 
     @classmethod
-    def setup(cls) -> None:  # noqa: B027 - an operator's own to write
+    def setup(cls) -> None:
         """Before a process's first call: what the engine sets up before its own, beyond the group, such as
         memory the ranks share. Nothing by default.
         """
 
     @classmethod
-    def teardown(cls) -> None:  # noqa: B027 - an operator's own to write
+    def teardown(cls) -> None:
         """After a process's last call: undoes setup."""
 
     def profile(self, fn: Callable[..., Any], inputs: dict[str, Any]) -> Performance:

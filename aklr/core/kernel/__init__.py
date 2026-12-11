@@ -8,12 +8,12 @@ from aklr.core.kernel.result import Result, Results, TaskResult, qualified, spee
 __all__ = [
     # kernel
     "Kernel",
-    # build
-    "build",
+    "Result",
     # result
     "Results",
-    "Result",
     "TaskResult",
+    # build
+    "build",
     "qualified",
     "speedup",
 ]

@@ -57,7 +57,7 @@ def test_a_kernel_file_outside_an_operators_directory_is_refused(tmp_path):
     path = tmp_path / "impls" / kernel["arch"] / "000000b1.json"
     path.parent.mkdir(parents=True)
     path.write_text(json.dumps(kernel))
-    with pytest.raises(ValueError, match="operator.py"):
+    with pytest.raises(ValueError, match=r"operator\.py"):
         evaluate([path], list(TASKS.values()), [torch.cuda.current_device()], seed=0, repeats=1)
 
 

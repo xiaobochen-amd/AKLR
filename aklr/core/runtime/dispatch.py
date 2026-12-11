@@ -70,7 +70,7 @@ def custom_op(operator: type[Operator], fn: Callable[..., Any], name: str) -> Ca
     def body(*args: Any, **kwargs: Any) -> Any:  # fn in a function of its own, which the signature is set on
         return fn(*args, **kwargs)
 
-    body.__signature__ = _signature(definition)  # type: ignore[attr-defined]
+    body.__signature__ = _signature(definition)  # type: ignore[attr-defined]  # a function's type has none
     mutable = [key for key, arg in definition.inputs.items() if isinstance(arg, Tensor) and arg.mutable]
     identifier = re.sub(r"\W", "_", name)  # aiter.gemm@2 -> aiter_gemm_2
     op = torch.library.custom_op(f"aklr::{identifier}", body, mutates_args=mutable)
@@ -91,7 +91,9 @@ def custom_op(operator: type[Operator], fn: Callable[..., Any], name: str) -> Ca
 
 
 def _signature(definition: Definition) -> inspect.Signature:
-    """The function's parameters as definition has them, typed for torch to read the custom op's schema off."""
+    """The function's parameters as definition has them, typed for torch to read
+    the custom op's schema off.
+    """
     parameters = []
     for name, arg in definition.inputs.items():
         kind = torch.Tensor if isinstance(arg, Tensor) else arg.type
