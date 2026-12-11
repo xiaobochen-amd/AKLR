@@ -179,3 +179,14 @@ def test_api_runs_the_kernel_picked_and_the_fallback_where_none_is(operator):
     compiled = torch.compile(lambda a, b: function(a, b) * 2, fullgraph=True)
     assert torch.equal(compiled(a, b), (a + b) * 2)
     assert torch.equal(compiled(*call(5)), torch.zeros(5, 8, device="cuda"))
+
+
+def test_two_apis_of_an_operator_each_fall_back_to_their_own_in_compiled_code(operator):
+    add(operator, "000000a1", [workload(4)], speedups=[2.0])
+    first = api(operator, fallback=lambda a, b, negate=False: torch.full_like(a, 1.0))
+    second = api(operator, fallback=lambda a, b, negate=False: torch.full_like(a, 10.0))
+    compiled = torch.compile(lambda a, b: first(a, b) + second(a, b), fullgraph=True)
+    a, b = call(5)  # no kernel: each runs its own fallback
+    assert torch.equal(compiled(a, b), torch.full_like(a, 11.0))
+    a, b = call(4)
+    assert torch.equal(compiled(a, b), (a + b) * 2)

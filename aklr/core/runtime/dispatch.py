@@ -2,6 +2,7 @@
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
 import inspect
+import itertools
 import re
 import types
 from collections.abc import Callable, Mapping
@@ -29,6 +30,7 @@ class Choice:
 _tables: dict[tuple[type[Operator], torch.device], tuple[Row, ...]] = {}  # read the first time asked
 _chosen: dict[tuple[type[Operator], tuple[Any, ...]], Choice | None] = {}  # by operator and fingerprint
 _runs: dict[str, Callable[..., Any]] = {}  # a kernel's code hash -> its function, built on its first call
+_apis = itertools.count()  # numbers the functions api makes, for their custom ops' names
 
 
 def api(operator: type[Operator], fallback: Callable[..., Any]) -> Callable[..., Any]:
@@ -36,14 +38,16 @@ def api(operator: type[Operator], fallback: Callable[..., Any]) -> Callable[...,
     torch.compile traces, it is a torch custom op (custom_op), which the compiler does not trace into, so
     the pick is made at each call, not fixed in what it compiles. Otherwise it is the plain function: the
     custom op would cost a call 14 us. An operator that custom_op makes none of is the plain function
-    alone: traced, select gives None, and the fallback is what is compiled.
+    alone: traced, select gives None, and the fallback is what is compiled. Each call of api makes a custom
+    op of its own name: an operator may be given several fallbacks, one for each layer of a model, and torch
+    keeps one custom op to a name, the last made.
     """
 
     def plain(*args: Any, **kwargs: Any) -> Any:
         choice = select(operator, args, kwargs)
         return (fallback if choice is None else choice.run)(*args, **kwargs)
 
-    op = custom_op(operator, plain, operator.name)
+    op = custom_op(operator, plain, f"{operator.name}_api{next(_apis)}")
     if op is None:
         return plain
 
