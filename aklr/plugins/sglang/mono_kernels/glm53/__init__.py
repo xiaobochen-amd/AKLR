@@ -9,3 +9,11 @@ sgl_mono_kernel(
     model_type="glm_moe_dsa",
     version="==1.0.0",
 )
+# its draft model (NextN), as sglang names the architecture of a GLM draft
+sgl_mono_kernel(
+    package=__name__,
+    architecture="GlmMoeDsaForCausalLMNextN",
+    model_type="glm_moe_dsa",
+    version="==1.0.0",
+    spec="draft",
+)
