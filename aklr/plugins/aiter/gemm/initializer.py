@@ -9,6 +9,8 @@ import torch
 
 from aklr.core.operator import FixedValue, Initializer, RangeValue, ScalarValue, TensorValue, Workload
 
+PADDING = 256  # the bytes vLLM leaves after each row of an fp8 weight on ROCm
+
 
 def shuffle(w: torch.Tensor) -> torch.Tensor:
     """shuffle_weight(w, layout=(16, 16)) for a one-byte dtype."""
@@ -60,10 +62,21 @@ class GemmA8W8BlockscaleBpreshuffleInitializer(Initializer):
 
 
 class GemmA8W8BlockscaleInitializer(Initializer):
-    """Inputs as vLLM makes them (_quantized): the weights as they are, x_scale contiguous."""
+    """Inputs as vLLM makes them (_quantized): the weights as they are, x_scale contiguous. Weights whose
+    rows are a multiple of 512 bytes come in two groups that differ only in their strides: contiguous, and
+    each row 256 bytes further from the last, as vLLM pads fp8 weights on ROCm (_maybe_pad_fp8_weight,
+    VLLM_ROCM_FP8_PADDING, on by default).
+    """
 
     def generate(self, workload: Workload, seed: int) -> list[dict[str, Any]]:
-        return _quantized(workload, seed)
+        groups = []
+        for inputs in _quantized(workload, seed):
+            groups.append(inputs)
+            wq = inputs["WQ"]
+            if wq.shape[1] * wq.element_size() % 512 == 0:
+                padded = torch.nn.functional.pad(wq, (0, PADDING))[:, :-PADDING]  # as vLLM writes it
+                groups.append(inputs | {"WQ": padded})
+        return groups
 
 
 def _quantized(workload: Workload, seed: int) -> list[dict[str, Any]]:

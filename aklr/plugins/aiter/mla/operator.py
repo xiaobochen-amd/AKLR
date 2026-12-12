@@ -53,7 +53,7 @@ class MlaDecodeFwd(Operator):
     """aiter's MLA attention of a decode step."""
 
     name = "aiter.mla_decode_fwd@1"
-    requires = {"aiter": "==0.1.30"}
+    requires = {"aiter": ">=0.1.30"}
     definition = Definition(
         description=(
             "MLA attention of one query token per row over the KV entries listed for it, as vLLM calls it for"

@@ -31,7 +31,7 @@ class GemmA8W8BlockscaleBpreshuffle(Operator):
     """aiter's fp8 GEMM with block scales, on a weight shuffled beforehand."""
 
     name = "aiter.gemm_a8w8_blockscale_bpreshuffle@2"
-    requires = {"aiter": "==0.1.30"}
+    requires = {"aiter": ">=0.1.30"}
     definition = Definition(
         description=(
             "out = (XQ * x_scale) @ (WQ * w_scale).T, a scale per 1 x 128 block of XQ and per"
@@ -88,7 +88,7 @@ class GemmA8W8Blockscale(Operator):
     """aiter's fp8 GEMM with block scales."""
 
     name = "aiter.gemm_a8w8_blockscale@1"
-    requires = {"aiter": "==0.1.30"}
+    requires = {"aiter": ">=0.1.30"}
     definition = Definition(
         description=(
             "out = (XQ * x_scale) @ (WQ * w_scale).T, a scale per 1 x 128 block of XQ and per"
@@ -96,7 +96,14 @@ class GemmA8W8Blockscale(Operator):
         ),
         inputs={
             "XQ": Tensor(shape=(m, k), dtypes=FP8, description="activations"),
-            "WQ": Tensor(shape=(n, k), dtypes=FP8, description="weights"),
+            "WQ": Tensor(
+                shape=(n, k),
+                dtypes=FP8,
+                description=(
+                    "weights, read through their strides: vLLM pads each row by 256 bytes, so a row is"
+                    " k + 256 from the last"
+                ),
+            ),
             "x_scale": Tensor(
                 shape=(m, k_blocks),
                 dtypes=(torch.float32,),
