@@ -13,6 +13,7 @@ import torch
 
 from aklr.core.kernel import Kernel, build
 from aklr.core.operator import Definition, Operator, Tensor
+from aklr.core.platform.device import arch
 from aklr.core.runtime.table import Row, read_table
 
 
@@ -27,7 +28,8 @@ class Choice:
     run: Callable[..., Any]
 
 
-_tables: dict[tuple[type[Operator], torch.device], tuple[Row, ...]] = {}  # read the first time asked
+_tables: dict[tuple[type[Operator], str], tuple[Row, ...]] = {}  # by operator and arch, read when first asked
+_without: dict[type[Operator], bool] = {}  # whether no GPU of this process has a kernel of the operator
 _chosen: dict[tuple[type[Operator], tuple[Any, ...]], Choice | None] = {}  # by operator and fingerprint
 _runs: dict[str, Callable[..., Any]] = {}  # a kernel's code hash -> its function, built on its first call
 _apis = itertools.count()  # numbers the functions api makes, for their custom ops' names
@@ -121,11 +123,17 @@ def select(operator: type[Operator], args: tuple[Any, ...], kwargs: Mapping[str,
     operator does not accept the call. It runs and builds nothing. What a call with the same fingerprint was
     given is given again. None while torch.compile traces, so no pick is fixed in what it compiles; and None,
     not kept, for a call first seen while a CUDA graph is captured on its device, its kernel not yet run and
-    so not compiled.
+    so not compiled. An operator with no kernel qualified on any GPU of this process is given None as soon
+    as its call is bound, the call not looked at: an engine asks at every call.
     """
     if torch.compiler.is_compiling():
         return None
     call = operator.definition.bind(args, kwargs)
+    if operator not in _without:
+        gpus = [torch.device("cuda", index) for index in range(torch.cuda.device_count())]
+        _without[operator] = not any(_table(operator, gpu) for gpu in gpus)
+    if _without[operator]:
+        return None
     key = (operator, operator.fingerprint(call))
     if key not in _chosen:
         device = _device(call)
@@ -141,9 +149,7 @@ def _choose(operator: type[Operator], call: dict[str, Any], device: torch.device
     if not operator.accepts(call):
         return None
     workload = operator.workload_from_call(call)
-    if (operator, device) not in _tables:
-        _tables[operator, device] = read_table(operator, device)
-    rows = [row for row in _tables[operator, device] if row.workload.contains(workload)]
+    rows = [row for row in _table(operator, device) if row.workload.contains(workload)]
     # a workload fixed in full first: its speedup was measured at this very call, a range's is an average
     rows = [row for row in rows if operator.is_fixed(row.workload)] or rows
     if not rows:
@@ -153,6 +159,14 @@ def _choose(operator: type[Operator], call: dict[str, Any], device: torch.device
     if code_hash not in _runs:
         _runs[code_hash] = _built_on_first_call(kernel)
     return Choice(kernel=kernel, run=_runs[code_hash])
+
+
+def _table(operator: type[Operator], device: torch.device) -> tuple[Row, ...]:
+    """The operator's table on the device, which is that of every device of its arch."""
+    key = (operator, arch(device))
+    if key not in _tables:
+        _tables[key] = read_table(operator, device)
+    return _tables[key]
 
 
 def _device(call: dict[str, Any]) -> torch.device:
