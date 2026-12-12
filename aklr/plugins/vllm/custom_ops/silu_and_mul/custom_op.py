@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
+
+from typing import Any
+
+import torch
+from vllm.model_executor.layers.activation import SiluAndMul
+
+from aklr.core.runtime import api
+from aklr.plugins.vllm.custom_ops import vllm_custom_op
+from aklr.plugins.vllm.custom_ops.silu_and_mul import operator
+
+
+@vllm_custom_op(target="SiluAndMul", version="==0.35.0")
+class AklrSiluAndMul(SiluAndMul):  # type: ignore[misc]  # vLLM's class, not installed where lint runs
+    """vLLM's SiluAndMul with its forward served by AKLR: the kernel picked for a call, else vLLM's own."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._aklr = api(operator.SiluAndMul, fallback=lambda x: SiluAndMul.forward(self, x))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self._aklr(x)
