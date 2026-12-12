@@ -11,11 +11,13 @@
 | `sglang/mono_kernels/` | 一个模型的整步推理 | 有 | 已有 |
 | `sglang/layers/` | 各模型共用的层 | 没有 | 还没加 |
 | `sglang/models/` | 某个模型自己的层 | 没有 | 还没加 |
-| `vllm/custom_ops/` | vLLM 的一个算子类 | 有 | 方案已定，还没写 |
-| `vllm/pluggable_layers/` | vLLM 的一个层的类 | 有 | 方案已定，还没写 |
-| `vllm/models/` | 一个模型自己的一切 | 边界有，里面归模型自己 | 方案已定，还没写 |
+| `vllm/custom_ops/` | vLLM 的一个算子类 | 有 | 已有 |
+| `vllm/pluggable_layers/` | vLLM 的一个层的类 | 有 | 已有 |
+| `vllm/models/` | 一个模型自己的一切 | 边界有，里面归模型自己 | 已有，模型由我们的类来搭，计算还是 vLLM 的，整步接管还没做 |
 
 用法和规则见 [aiter/README.md](aiter/README.md)、[sglang/README.md](sglang/README.md)、[vllm/README.md](vllm/README.md)。
+
+能接什么、接了什么，见 [aiter/PLUGIN_LIST.md](aiter/PLUGIN_LIST.md)、[sglang/PLUGIN_LIST.md](sglang/PLUGIN_LIST.md)、[vllm/PLUGIN_LIST.md](vllm/PLUGIN_LIST.md)。
 
 ## 2 原则
 
