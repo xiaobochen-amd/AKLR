@@ -38,6 +38,7 @@ pip3 install git+https://github.com/ROCm/aiter.git@v0.1.30
 | `AKLR_PLUGIN` | 插件总开关：`0` 全关；`1` 时看各插件自己的开关 | `1` |
 | `AKLR_PLUGIN_AITER` | aiter 插件 | `1` |
 | `AKLR_PLUGIN_SGLANG` | sglang 插件里接 sglang 自己函数的部分 | `1` |
+| `AKLR_PLUGIN_VLLM` | vLLM 插件里接 vLLM 自己的类和模型的部分 | `1` |
 
 # Tests / CICD
 
@@ -48,7 +49,7 @@ pip3 install git+https://github.com/ROCm/aiter.git@v0.1.30
 - 测 core 和 evaluation 的功能是否正常。
 - 用假 kernel 测：有对的，也有故意写错的，看框架选得对不对、判得对不对。
 - 在一张 GPU 上跑，镜像是 `stack.json` 的 `aiter_image`。
-- 不测真实的 kernel：kernel 由 eval（`python -m aklr evaluate`）测。
+- 不测真实的算子和 kernel：它们由 eval（`python -m aklr evaluate`）测。
 - 插件先不测。
 
 ## CICD

@@ -1,0 +1,29 @@
+# SGLang plugin 的清单
+
+这份清单可以随时增删。怎么接、规则是什么，见 [README.md](README.md)。SGLang 调用的 aiter 函数见 [../aiter/PLUGIN_LIST.md](../aiter/PLUGIN_LIST.md)。
+
+## 1 `kernels/`
+
+能接的是 `sglang.kernels.ops` 下名字不以下划线开头的函数，SGLang 1.0.0 里有 2538 个，不逐个列。接了的：
+
+| 函数 | 哪些重点模型调到 | AKLR |
+|---|---|---|
+| `sglang.kernels.ops.attention.dsa.triton_sparse_mla.triton_sparse_mla_fwd` | GLM-5.3 | `kernels/sparse_mla/`，gfx950 有 1 个 kernel |
+
+## 2 `mono_kernels/`
+
+| 模型 | SGLang 里的架构名 | AKLR |
+|---|---|---|
+| GLM-5.3 | `GlmMoeDsaForCausalLM` | `mono_kernels/glm53/` |
+| GLM-5.3 的草稿模型 | `GlmMoeDsaForCausalLMNextN` | `mono_kernels/glm53/` |
+
+GLM-5.3 做了的模块：
+
+| 目录 | Operator | kernel |
+|---|---|---|
+| `embed/` | `sglang.glm53_embed@1` | gfx950 有 1 个 |
+| `layers/` | `sglang.glm53_dense_index_layer@1` | gfx950 有 1 个 |
+| `layers/` | `sglang.glm53_moe_index_layer@1` | gfx950 有 1 个 |
+| `layers/` | `sglang.glm53_moe_layer@1` | gfx950 有 1 个 |
+| `head/` | `sglang.glm53_head@1` | gfx950 有 1 个 |
+| `nextn_entry/` | `sglang.glm53_nextn_entry@1` | gfx950 有 1 个 |

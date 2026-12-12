@@ -184,7 +184,7 @@ kernel 写过 SGLang 的 cache 的，对比完要把 SGLang 写的内容放回�
 
 1. 打开对照开关（见第 7 节），确认这个模块的每一行都有数字，并且不比其他模块低很多。
 2. 带和不带 `--enable-amd-monokernel` 各起一次服务，比整体的速度和准确率。
-3. `pytest tests/plugins/`、ruff、mypy 通过。
+3. `pytest tests/plugins/sglang/`、ruff、mypy 通过。
 
 ## 5 加一个模型
 
@@ -244,7 +244,7 @@ SPEC = MonoSpec(
 
 **第 3 步：写 `check.py`。** `Checked` 继承 `Built`，把调用 kernel 的地方换成“SGLang 算，kernel 再算一遍，对比”。
 
-**第 4 步：加测试。** 在 `tests/plugins/` 里，用假的层和假的 kernel 测 `Built` 的调用顺序。再记下 `Built.forward` 对照的那几个 SGLang 函数的源码哈希（见第 8 节）。
+**第 4 步：加测试。** 在 `tests/plugins/sglang/` 里，用假的层和假的 kernel 测 `Built` 的调用顺序。再记下 `Built.forward` 对照的那几个 SGLang 函数的源码哈希（见第 8 节）。
 
 **第 5 步：按第 4 节，一种一种地加模块。**
 
@@ -263,7 +263,7 @@ SPEC = MonoSpec(
 7. 声明里必须写 `model_type`。这样别的 plugin 登记的 spec 不会和 AKLR 的互相覆盖。
 8. 多卡的 kernel 等别的卡的数据，最多等 60 秒。超时让进程报错退出，不带着没等到的数据往下算。
 9. kernel 的源码不 import `aklr`、`aiter`、`sglang`、`vllm`。要用它们的辅助代码，就把文件拷进 kernel 的源码，保留文件头和许可证。
-10. `tests/plugins/` 只测 `Built` 的调用顺序，用假的层和假的 kernel。真实的 kernel 由评测测。
+10. `tests/plugins/sglang/` 只测 `Built` 的调用顺序，用假的层和假的 kernel。真实的 kernel 由评测测。
 
 ## 7 对照开关
 
@@ -314,7 +314,7 @@ AKLR_PLUGIN_SGLANG_MONO_CHECK: draft model, DRAFT_EXTEND_V2 step 3 of 16 rows, A
 1. 在新版本上跑测试：
 
    ```bash
-   pytest tests/plugins/test_sglang_mono_kernels.py
+   pytest tests/plugins/sglang/test_mono_kernels.py
    ```
 
    测试里记着 `Built.forward` 对照的 SGLang 函数的源码哈希。函数有改动，测试就失败。

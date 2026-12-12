@@ -37,7 +37,7 @@ GlmMoeDsaForCausalLM has a mono kernel: aklr.plugins.sglang.mono_kernels.glm53.s
 | `kernels/` | SGLang 的一个 kernel 函数（`sglang.kernels.ops` 下的） | 装好就生效 | [kernels/README.md](kernels/README.md) |
 | `mono_kernels/` | 一个模型的整步推理 | 启动 SGLang 时加 `--enable-amd-monokernel` | [mono_kernels/README.md](mono_kernels/README.md) |
 
-要加新的 kernel，先看它属于哪一种，再看对应的文档。
+要加新的 kernel，先看它属于哪一种，再看对应的文档。能接什么、接了什么，见 [PLUGIN_LIST.md](PLUGIN_LIST.md)。
 
 SGLang 调用的 aiter 函数不在这里，由 AKLR 的 aiter plugin 接管（`aklr/plugins/aiter`）。这个 plugin 加载时会一并启用它。
 
