@@ -32,7 +32,7 @@ kernel 文件必须放在 Operator 目录的 `impls/<架构>/` 下，目录名�
 | task | 测什么 | 必须通过 |
 |---|---|---|
 | static_check | 不运行 kernel，只看源码，不用 GPU。见 2.2 | 是 |
-| correctness | kernel 的结果和 Reference 一致；入口函数里可以不传的参数，默认值和 Operator 的一样。baseline 也和 Reference 比，对不上会在报告里标出来，不影响 kernel 合不合格 | 是 |
+| correctness | kernel 的结果和 Reference 一致；入口函数里可以不传的参数，默认值和 Operator 的一样。baseline 也和 Reference 比，对不上会在报告里标出来；这时 kernel 不用比它快也算合格，见第 5 节 | 是 |
 | cudagraph | 录一次 CUDA graph，换一组输入重放，每次结果都对 | 是 |
 | torch_compile | 能被 torch.compile 编译，编译后结果也对 | 是 |
 | performance | 比 baseline 快多少。只测不判 | 否 |
@@ -79,3 +79,5 @@ kernel 文件必须放在 Operator 目录的 `impls/<架构>/` 下，目录名�
 ## 5 合格
 
 一条 workload 上能不能用某个 kernel，只由一个函数判断：`aklr/core/kernel/result.py` 的 `qualified`。条件是必须通过的 task 都通过，并且比 baseline 快 1.05 倍以上。运行时和 CI 都用它。
+
+baseline 自己算错的 workload 上，不要求比它快：kernel 是对的就合格。同一次调用有几个合格的 kernel 时，运行时挑最快的。没测出时间的 workload 不合格。

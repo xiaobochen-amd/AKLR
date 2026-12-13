@@ -64,6 +64,25 @@ def test_a_result_qualifies_where_every_task_that_must_pass_did_and_it_is_1_05_t
     assert [speedup(result) for result in results] == [1.05, 1.04, 2.0, None]
 
 
+def test_where_the_baseline_is_wrong_a_result_qualifies_however_fast_the_kernel_is(operator):
+    data = results_file(operator, "000000a1", kernel_file([workload(m) for m in (1, 2, 3)]), [0.5, 0.5, 0.5])
+    for index in (0, 1, 2):
+        correctness = next(t for t in data["results"][index]["tasks"] if t["task"] == "correctness")
+        correctness["baseline_passed"] = index != 0  # the baseline is wrong on the first workload alone
+    results = Results.from_json(operator, data).results
+    assert [qualified(result) for result in results] == [True, False, False]
+
+
+def test_a_wrong_baseline_does_not_qualify_a_kernel_that_failed_a_task_or_was_not_timed(operator):
+    data = results_file(operator, "000000a1", kernel_file([workload(m) for m in (1, 2)]), [0.5, 0.5])
+    for result in data["results"]:
+        next(t for t in result["tasks"] if t["task"] == "correctness")["baseline_passed"] = False
+    data["results"][0]["tasks"][0]["passed"] = False  # a task that must pass failed
+    del data["results"][1]["tasks"][-1]  # not timed
+    results = Results.from_json(operator, data).results
+    assert [qualified(result) for result in results] == [False, False]
+
+
 def test_a_kernel_is_built_into_a_function_called_as_the_operators(operator, kernel_cache):
     kernel = Kernel.from_json("000000a1", operator, kernel_file([workload(4)]))
     a, b = call(4)

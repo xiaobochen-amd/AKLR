@@ -61,6 +61,17 @@ def test_a_kernel_is_used_only_on_the_workloads_it_is_qualified_on(operator):
     assert picked(operator, *call(5)) is None
 
 
+def test_where_the_baseline_is_wrong_a_slower_kernel_is_used_and_of_several_the_fastest(operator):
+    for kernel_id, times in (("000000a1", 0.5), ("000000a2", 0.8)):
+        kernel = kernel_file([workload(4), workload(5)])
+        results = results_file(operator, kernel_id, kernel, speedups=[times, times])
+        correctness = next(t for t in results["results"][0]["tasks"] if t["task"] == "correctness")
+        correctness["baseline_passed"] = False  # wrong on 4 rows, right on 5
+        write(operator, kernel_id, kernel, results)
+    assert picked(operator, *call(4)) == "000000a2"
+    assert picked(operator, *call(5)) is None
+
+
 @pytest.mark.parametrize("task", REQUIRED_TASKS)
 @pytest.mark.parametrize("outcome", ["failed", "not run"])
 def test_a_task_that_must_pass_failed_or_not_run_disqualifies(operator, task, outcome):
