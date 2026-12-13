@@ -5,17 +5,20 @@
 (layers 0 to 2), the MoE layers that select their own KV (layers 6, 10, ... 74) and the other MoE layers,
 which attend to what the last selecting layer chose. The kinds share their attention, two of them the
 indexer and two the experts, so they share one table of tensors (TENSORS), from which each takes its inputs
-in the order of its own function, and one reference, baseline and initializer; what their classes
-share is in base.py.
+in the order of its own function, and one reference, baseline and initializer.
 """
+
+from typing import Any
 
 import torch
 
-from aklr.core.operator import Axis, Definition, Tensor
-from aklr.plugins.sglang.mono_kernels.glm53.layers.base import Glm53Layer, Glm53SelectingLayer
+from aklr.core.operator import Axis, Definition, DistOperator, Tensor
 from aklr.plugins.sglang.mono_kernels.glm53.layers.baseline import Glm53LayerBaseline
 from aklr.plugins.sglang.mono_kernels.glm53.layers.initializer import Glm53LayerInitializer
 from aklr.plugins.sglang.mono_kernels.glm53.layers.reference import (
+    FP8_LINEARS,
+    INDEX_TOPK,
+    SHUFFLED,
     Glm53DenseIndexLayerReference,
     Glm53MoeIndexLayerReference,
     Glm53MoeLayerReference,
@@ -391,8 +394,43 @@ MOE_INPUTS = (
     "w2_scale",
 )
 
+# a cache or a table: sglang sizes them by its server (its KV slots, index pages, context, positions), and a
+# kernel reads them by address, whatever their size
+SIZED_BY_SERVER = (
+    "page_table",
+    "kv_cache",
+    "index_k_cache",
+    "cos_cache",
+    "sin_cache",
+    "index_cos",
+    "index_sin",
+)
 
-class Glm53DenseIndexLayer(Glm53SelectingLayer):
+
+def _by_dtype_where_sized_by_server(call: dict[str, Any]) -> dict[str, Any]:
+    """call, a cache or a table (SIZED_BY_SERVER) as its dtype alone: what a layer's fingerprint is of."""
+    return call | {name: getattr(call[name], "dtype", None) for name in SIZED_BY_SERVER if name in call}
+
+
+def _fp8_linears_shuffled(call: dict[str, Any]) -> bool:
+    """Whether the fp8 linear weights of a call are marked shuffled, as sglang's are: the reference reads
+    them so.
+    """
+    weights = [call[f"{name}_weight"] for name in FP8_LINEARS if f"{name}_weight" in call]
+    return all(getattr(weight, SHUFFLED, False) is True for weight in weights)
+
+
+def _selected_outputs(sizes: dict[str, int]) -> dict[str, torch.Tensor]:
+    """The outputs of a layer that selects its own KV, as meta tensors, from its axes' sizes: index_topk
+    is no input's axis, it is GLM-5.3's 2048.
+    """
+    return {
+        "layer_out": torch.empty((sizes["rows"], sizes["d_model"]), dtype=torch.bfloat16, device="meta"),
+        "topk_indices": torch.empty((sizes["rows"], INDEX_TOPK), dtype=torch.int32, device="meta"),
+    }
+
+
+class Glm53DenseIndexLayer(DistOperator):
     """A dense layer of GLM-5.3 that selects its own KV."""
 
     name = "sglang.glm53_dense_index_layer@1"
@@ -414,8 +452,22 @@ class Glm53DenseIndexLayer(Glm53SelectingLayer):
     baseline = Glm53LayerBaseline
     initializer = Glm53LayerInitializer
 
+    @classmethod
+    def fingerprint(cls, call: dict[str, Any]) -> tuple[Any, ...]:
+        """As Operator's, a cache or a table (SIZED_BY_SERVER) by its dtype alone."""
+        return super().fingerprint(_by_dtype_where_sized_by_server(call))
 
-class Glm53MoeIndexLayer(Glm53SelectingLayer):
+    @classmethod
+    def supports(cls, call: dict[str, Any]) -> bool:
+        """As Operator's, and the fp8 linear weights are marked shuffled."""
+        return super().supports(call) and _fp8_linears_shuffled(call)
+
+    @classmethod
+    def infer_outputs(cls, call: dict[str, Any]) -> dict[str, torch.Tensor]:
+        return _selected_outputs(cls.axis_sizes(call))
+
+
+class Glm53MoeIndexLayer(DistOperator):
     """An MoE layer of GLM-5.3 that selects its own KV."""
 
     name = "sglang.glm53_moe_index_layer@1"
@@ -432,8 +484,22 @@ class Glm53MoeIndexLayer(Glm53SelectingLayer):
     baseline = Glm53LayerBaseline
     initializer = Glm53LayerInitializer
 
+    @classmethod
+    def fingerprint(cls, call: dict[str, Any]) -> tuple[Any, ...]:
+        """As Operator's, a cache or a table (SIZED_BY_SERVER) by its dtype alone."""
+        return super().fingerprint(_by_dtype_where_sized_by_server(call))
 
-class Glm53MoeLayer(Glm53Layer):
+    @classmethod
+    def supports(cls, call: dict[str, Any]) -> bool:
+        """As Operator's, and the fp8 linear weights are marked shuffled."""
+        return super().supports(call) and _fp8_linears_shuffled(call)
+
+    @classmethod
+    def infer_outputs(cls, call: dict[str, Any]) -> dict[str, torch.Tensor]:
+        return _selected_outputs(cls.axis_sizes(call))
+
+
+class Glm53MoeLayer(DistOperator):
     """An MoE layer of GLM-5.3 that attends the KV it is handed."""
 
     name = "sglang.glm53_moe_layer@1"
@@ -455,3 +521,13 @@ class Glm53MoeLayer(Glm53Layer):
     reference = Glm53MoeLayerReference
     baseline = Glm53LayerBaseline
     initializer = Glm53LayerInitializer
+
+    @classmethod
+    def fingerprint(cls, call: dict[str, Any]) -> tuple[Any, ...]:
+        """As Operator's, a cache or a table (SIZED_BY_SERVER) by its dtype alone."""
+        return super().fingerprint(_by_dtype_where_sized_by_server(call))
+
+    @classmethod
+    def supports(cls, call: dict[str, Any]) -> bool:
+        """As Operator's, and the fp8 linear weights are marked shuffled."""
+        return super().supports(call) and _fp8_linears_shuffled(call)
