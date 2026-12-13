@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
+import copy
 import math
 import statistics
 from abc import ABC, abstractmethod
@@ -38,10 +39,8 @@ class Baseline(ABC):
         otherwise overrides this.
         """
         size = sum(v.nbytes for v in inputs.values() if isinstance(v, torch.Tensor))
-        copies = [
-            {k: v.clone() if isinstance(v, torch.Tensor) else v for k, v in inputs.items()}
-            for _ in range(math.ceil(ROTATING_BUFFER_MB * 2**20 / size))
-        ]
+        # as the inputs are: a tensor's strides too, which a kernel's speed may hang on
+        copies = [copy.deepcopy(inputs) for _ in range(math.ceil(ROTATING_BUFFER_MB * 2**20 / size))]
         stream = torch.cuda.Stream()
         stream.wait_stream(torch.cuda.current_stream())
         with torch.cuda.stream(stream):
@@ -91,10 +90,8 @@ class DistBaseline(Baseline):
         the ranks start their replays together.
         """
         size = sum(v.nbytes for v in inputs.values() if isinstance(v, torch.Tensor))
-        copies = [
-            {k: v.clone() if isinstance(v, torch.Tensor) else v for k, v in inputs.items()}
-            for _ in range(math.ceil(ROTATING_BUFFER_MB * 2**20 / size))
-        ]
+        # as the inputs are: a tensor's strides too, which a kernel's speed may hang on
+        copies = [copy.deepcopy(inputs) for _ in range(math.ceil(ROTATING_BUFFER_MB * 2**20 / size))]
         stream = torch.cuda.Stream()
         stream.wait_stream(torch.cuda.current_stream())
         with torch.cuda.stream(stream):
