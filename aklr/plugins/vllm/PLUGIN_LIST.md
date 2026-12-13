@@ -120,7 +120,7 @@
 
 | 模型 | 架构名 | ROCm 上的模型类 | vLLM 自带的 AMD mono | AKLR |
 |---|---|---|---|---|
-| GLM-5.2、GLM-5.3 | `GlmMoeDsaForCausalLM` | `DeepseekV32ForCausalLM`，`deepseek_v32/amd/model.py` | 没有 | `models/glm53/`，模型由我们的类来搭，MoE 换了类（TP 8、不开 EP、FP8 时），计算还是 vLLM 的 |
+| GLM-5.2、GLM-5.3 | `GlmMoeDsaForCausalLM` | `DeepseekV32ForCausalLM`，`deepseek_v32/amd/model.py` | 没有 | `models/glm53/`，模型由我们的类来搭。MoE 是我们的块（TP 8、不开 EP、用 aiter 的 MoE 时）：权重 FP8 的，gfx942 有 1 个 kernel，1 到 16 个 token 时跑它；权重 MXFP4 的（gfx950），还没有 kernel |
 | DeepSeek-V4 Flash | `DeepseekV4ForCausalLM` | `DeepseekV4ForCausalLM`，`deepseek_v4/amd/model.py` | 有 | |
 | DeepSeek-V4.1 Flash | `DeepseekV41ForCausalLM`（按名字推的，没核实） | `DeepseekV41ForCausalLM`，`deepseek_v41/amd/vl_model.py` | 有 | |
 | Kimi-K3 | `KimiK3ForConditionalGeneration`，里面的文本模型是 `KimiLinearForCausalLM` | `KimiK3ForConditionalGeneration`，`kimi_k3/amd/model.py`；`KimiLinearForCausalLM`，`kimi_k3/amd/linear.py` | 有 | |

@@ -34,7 +34,11 @@ from vllm.platforms import current_platform
 
 from aklr.core.logger import logger
 from aklr.plugins.vllm.models import vllm_model
-from aklr.plugins.vllm.models.glm53.layers.moe.layer import AklrGlm53MoE
+from aklr.plugins.vllm.models.glm53.layers.moe.layer import AklrGlm53MoEFp8, AklrGlm53MoEMxfp4
+
+# AKLR's MoEs, a format of the experts' weights each: a server is built with the first that it misses
+# nothing of, else with vLLM's
+MOES = (AklrGlm53MoEFp8, AklrGlm53MoEMxfp4)
 
 
 class AklrGlm53DecoderLayer(DeepseekV32DecoderLayer):  # type: ignore[misc]  # vLLM's class
@@ -74,7 +78,7 @@ class AklrGlm53DecoderLayer(DeepseekV32DecoderLayer):  # type: ignore[misc]  # v
             and layer_idx >= config.first_k_dense_replace
             and layer_idx % moe_layer_freq == 0
         ):
-            moe = DeepseekV2MoE if AklrGlm53MoE.unmet(vllm_config) else AklrGlm53MoE
+            moe = next((moe for moe in MOES if not moe.unmet(vllm_config)), DeepseekV2MoE)
             self.mlp = moe(
                 config=config,
                 parallel_config=parallel_config,
@@ -171,11 +175,14 @@ class AklrGlm53Model(DeepseekV32Model):  # type: ignore[misc]  # vLLM's class
         """For a server's log: each part left to vLLM and why, then what of AKLR's stands in the model
         built, the classes of custom_ops/ and pluggable_layers/ among it.
         """
-        missed = AklrGlm53MoE.unmet(vllm_config)
-        if missed:
-            logger.info(
-                "%s has vLLM's MoE, not %s: %s", type(self).__name__, AklrGlm53MoE.__name__, "; ".join(missed)
-            )
+        if all(moe.unmet(vllm_config) for moe in MOES):
+            for moe in MOES:
+                logger.info(
+                    "%s has vLLM's MoE, not %s: %s",
+                    type(self).__name__,
+                    moe.__name__,
+                    "; ".join(moe.unmet(vllm_config)),
+                )
         inside = [module for module in self.modules() if module is not self]
         ours = Counter(
             type(module).__name__ for module in inside if type(module).__module__.startswith("aklr.")

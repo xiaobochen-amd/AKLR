@@ -2,32 +2,177 @@
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
 """The MoE of a GLM-5.3 decoder layer, AKLR's in the place of vLLM's DeepseekV2MoE in the servers it is
-written for.
+written for: AklrGlm53MoE, what AKLR's MoEs share, and a subclass a format of the experts' weights.
 """
 
 from typing import Any
 
+import torch
+from vllm._aiter_ops import rocm_aiter_ops
+from vllm.model_executor.layers.fused_moe.routed_experts import RoutedExperts
+from vllm.model_executor.layers.quantization.utils.quant_utils import kMxfp4Dynamic, kMxfp4Static
 from vllm.model_executor.models.deepseek_v2 import DeepseekV2MoE
+from vllm.platforms import current_platform
+from vllm.platforms.rocm import on_gfx950
+
+from aklr.core.runtime import api
+from aklr.plugins.vllm.models.glm53.layers.moe import operator
 
 TP_SIZE = 8
+FP8_BLOCK = [128, 128]  # the rows and columns a scale of an fp8 weight covers, as vLLM's Fp8Config has it
+# how GLM-5.3 routes, of the model's config.json: one group of experts scored by sigmoid in float32, picked
+# with the correction bias, their weights normalized, and one shared expert
+ROUTING = {
+    "scoring_func": "sigmoid",
+    "topk_method": "noaux_tc",
+    "n_group": 1,
+    "topk_group": 1,
+    "norm_topk_prob": True,
+    "n_shared_experts": 1,
+    "moe_router_dtype": "float32",
+}
 
 
 class AklrGlm53MoE(DeepseekV2MoE):  # type: ignore[misc]  # vLLM's class, not installed where lint runs
-    """The MoE of a decoder layer. Its forward is vLLM's own: AKLR has no operator for it yet."""
+    """What AKLR's MoEs of a decoder layer share. A subclass is the MoE for one format of the experts'
+    weights, and the one built into a model; it says what else it asks of a server, the parallel settings
+    among it.
+    """
 
-    @staticmethod
-    def unmet(vllm_config: Any) -> list[str]:
-        """What a server's config misses of what this class is written for, such as "tensor parallel size
-        4 is not 8"; empty when it misses nothing. A server that misses any is built with vLLM's MoE.
+    @classmethod
+    def unmet(cls, vllm_config: Any) -> list[str]:
+        """What a server misses of what this class is written for, such as "the model's n_group is 2, not
+        1"; empty when it misses nothing. A server that misses any is built with vLLM's MoE. Here, that the
+        model routes as GLM-5.3 does; a subclass adds its own.
         """
-        parallel, quant = vllm_config.parallel_config, vllm_config.quant_config
-        missed = []
-        if parallel.tensor_parallel_size != TP_SIZE:
-            missed.append(f"tensor parallel size {parallel.tensor_parallel_size} is not {TP_SIZE}")
-        if parallel.enable_expert_parallel:
-            missed.append("expert parallel is on")
+        config = vllm_config.model_config.hf_config
+        return [
+            f"the model's {name} is {getattr(config, name, None)}, not {value}"
+            for name, value in ROUTING.items()
+            if getattr(config, name, None) != value
+        ]
+
+
+class AklrGlm53MoEFp8(AklrGlm53MoE):
+    """The MoE of fp8 weights with a scale per 128 x 128 block at tensor parallel size 8, its forward served
+    by AKLR: the kernel picked for a call, else vLLM's own.
+    """
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._aklr = api(
+            operator.Glm53MoEFp8,
+            fallback=lambda hidden_states, already_sequence_parallel, *held: DeepseekV2MoE.forward(
+                self, hidden_states, already_sequence_parallel
+            ),
+        )
+
+    def forward(self, hidden_states: torch.Tensor, already_sequence_parallel: bool = False) -> torch.Tensor:
+        return self._aklr(
+            hidden_states,
+            already_sequence_parallel,
+            self.gate.weight,
+            self.gate.e_score_correction_bias,
+            self.experts.routed_experts.w13_weight,
+            self.experts.routed_experts.w13_weight_scale_inv,
+            self.experts.routed_experts.w2_weight,
+            self.experts.routed_experts.w2_weight_scale_inv,
+            self.experts.router.top_k,
+            self.experts.router.routed_scaling_factor,
+        )
+
+    @classmethod
+    def unmet(cls, vllm_config: Any) -> list[str]:
+        """The parallel settings, the weights' format, the GPU and vLLM's settings the operator's definition
+        has, then the base's.
+        """
+        quant = vllm_config.quant_config
+        missed = _parallel_unmet(vllm_config)
         if quant is None:
             missed.append("the weights are not quantized, fp8 is required")
         elif quant.get_name() != "fp8":
             missed.append(f"the weights are {quant.get_name()}, fp8 is required")
-        return missed
+        elif quant.weight_block_size != FP8_BLOCK:
+            missed.append(f"the fp8 weights' block size is {quant.weight_block_size}, not {FP8_BLOCK}")
+        if not current_platform.is_fp8_fnuz():
+            missed.append("the GPU's fp8 is not e4m3fnuz")
+        return missed + _aiter_unmet() + super().unmet(vllm_config)
+
+
+class AklrGlm53MoEMxfp4(AklrGlm53MoE):
+    """The MoE of MXFP4 weights with MXFP4 inputs at tensor parallel size 8 on gfx950, its forward served by
+    AKLR: the kernel picked for a call, else vLLM's own.
+    """
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._aklr = api(
+            operator.Glm53MoEMxfp4,
+            fallback=lambda hidden_states, already_sequence_parallel, *held: DeepseekV2MoE.forward(
+                self, hidden_states, already_sequence_parallel
+            ),
+        )
+
+    def forward(self, hidden_states: torch.Tensor, already_sequence_parallel: bool = False) -> torch.Tensor:
+        return self._aklr(
+            hidden_states,
+            already_sequence_parallel,
+            self.gate.weight,
+            self.gate.e_score_correction_bias,
+            self.experts.routed_experts.w13_weight,
+            self.experts.routed_experts.w13_weight_scale,
+            self.experts.routed_experts.w2_weight,
+            self.experts.routed_experts.w2_weight_scale,
+            self.experts.router.top_k,
+            self.experts.router.routed_scaling_factor,
+        )
+
+    @classmethod
+    def unmet(cls, vllm_config: Any) -> list[str]:
+        """The parallel settings, the experts' format, the GPU and vLLM's settings the operator's definition
+        has, then the base's.
+        """
+        quant = vllm_config.quant_config
+        missed = _parallel_unmet(vllm_config)
+        if quant is None:
+            missed.append("the weights are not quantized, a Quark MXFP4 checkpoint is required")
+        elif quant.get_name() != "quark":
+            missed.append(f"the weights are {quant.get_name()}, a Quark MXFP4 checkpoint is required")
+        else:
+            # what vLLM takes the experts of a MoE layer to be; a checkpoint has one format for them all
+            first = vllm_config.model_config.hf_config.first_k_dense_replace
+            weight, inputs, _ = quant.get_quant_method_target(
+                f"model.layers.{first}.mlp.experts", RoutedExperts
+            )
+            if weight != kMxfp4Static:
+                missed.append("the experts' weights are not MXFP4")
+            elif inputs != kMxfp4Dynamic:
+                missed.append("the experts' inputs are not quantized to MXFP4")
+        if not on_gfx950():
+            missed.append("the GPU is not gfx950")
+        return missed + _aiter_unmet() + super().unmet(vllm_config)
+
+
+def _parallel_unmet(vllm_config: Any) -> list[str]:
+    """What a server misses of the parallel settings both formats' MoEs are written for so far."""
+    parallel = vllm_config.parallel_config
+    missed = []
+    if parallel.tensor_parallel_size != TP_SIZE:
+        missed.append(f"tensor parallel size {parallel.tensor_parallel_size} is not {TP_SIZE}")
+    if parallel.enable_expert_parallel:
+        missed.append("expert parallel is on")
+    if parallel.use_sequence_parallel_moe:
+        missed.append("sequence parallel MoE is on")
+    return missed
+
+
+def _aiter_unmet() -> list[str]:
+    """What a server misses of vLLM's settings for aiter both formats' MoEs are written for so far."""
+    if not rocm_aiter_ops.is_fused_moe_enabled():
+        return ["aiter's fused MoE is off, VLLM_ROCM_USE_AITER=1 is required"]
+    if not rocm_aiter_ops.is_fusion_moe_shared_experts_enabled():
+        return [
+            "the shared expert is not merged into the routed ones,"
+            " VLLM_ROCM_USE_AITER_FUSION_SHARED_EXPERTS=1 is required"
+        ]
+    return []

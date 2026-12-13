@@ -223,42 +223,43 @@ def model_log(monkeypatch):
 
 @pytest.fixture
 def moe_is_written_for_any_server(monkeypatch):
-    """AKLR's MoE takes the small model's config, which its own check declines: one GPU, no quantization."""
-    from aklr.plugins.vllm.models.glm53.layers.moe.layer import AklrGlm53MoE
+    """AKLR's MoE takes the small model's config, which its own check declines: one GPU, no quantization.
+    A model built so holds the class, but its MoEs are not to be run: they hold no fp8 weights.
+    """
+    from aklr.plugins.vllm.models.glm53.layers.moe.layer import AklrGlm53MoEFp8
 
-    monkeypatch.setattr(AklrGlm53MoE, "unmet", staticmethod(lambda vllm_config: []))
+    monkeypatch.setattr(AklrGlm53MoEFp8, "unmet", staticmethod(lambda vllm_config: []))
 
 
 def test_the_model_vllm_builds_has_aklrs_classes_in_the_three_places(
     build, model_log, moe_is_written_for_any_server
 ):
     """The model class, the MoE of each sparse layer, the gate inside it, and the activation of the dense
-    layer: vLLM's before the plugin is installed, AKLR's after, the weights and the results the same.
+    layer: vLLM's before the plugin is installed, AKLR's after, the weights the same.
     """
-    from vllm.forward_context import set_forward_context
     from vllm.model_executor.models.deepseek_v2 import DeepseekV2MLP, DeepseekV2MoE
 
-    theirs, their_config = build("vllms")
+    theirs, _ = build("vllms")
     assert type(theirs).__name__ == "DeepseekV32ForCausalLM"
     assert [type(layer.mlp) for layer in theirs.model.layers] == [DeepseekV2MLP] + [DeepseekV2MoE] * 3
 
     custom_ops.install()
     pluggable_layers.install()
     models.install()
-    ours, our_config = build("aklrs")
+    ours, _ = build("aklrs")
     # the line a server's log has of each of its processes. SiluAndMul: the dense layer's, and the shared
     # expert's of each MoE, which vLLM builds unless it is told to merge it into the routed ones
     activations = sum(type(module).__name__ == "AklrSiluAndMul" for module in ours.modules())
     assert activations in (1, 4)
     assert model_log == [
-        "AklrGlm53Model is built with 3 AklrGateLinear, 4 AklrGlm53DecoderLayer, 3 AklrGlm53MoE, "
+        "AklrGlm53Model is built with 3 AklrGateLinear, 4 AklrGlm53DecoderLayer, 3 AklrGlm53MoEFp8, "
         f"{activations} AklrSiluAndMul"
     ]
     assert type(ours).__name__ == "AklrGlm53ForCausalLM"
     assert type(ours.model).__name__ == "AklrGlm53Model"
     dense, *sparse = [layer.mlp for layer in ours.model.layers]
     assert type(dense) is DeepseekV2MLP and type(dense.act_fn).__name__ == "AklrSiluAndMul"
-    assert [type(mlp).__name__ for mlp in sparse] == ["AklrGlm53MoE"] * 3
+    assert [type(mlp).__name__ for mlp in sparse] == ["AklrGlm53MoEFp8"] * 3
     assert all(isinstance(mlp, DeepseekV2MoE) for mlp in sparse)  # what vLLM finds a model's MoEs by
     assert all(type(mlp.gate).__name__ == "AklrGateLinear" for mlp in sparse)
 
@@ -268,6 +269,20 @@ def test_the_model_vllm_builds_has_aklrs_classes_in_the_three_places(
     assert parameters(ours) == parameters(theirs)  # a checkpoint loads into either
     assert len(ours.moe_layers) == len(theirs.moe_layers) == 3  # vLLM's set_moe_parameters found them
 
+
+def test_the_layers_of_aklrs_model_give_vllms_results(build):
+    """The dense layer and a MoE of the small model, which is built with vLLM's MoE: AKLR's activation in
+    the one, AKLR's gate in the other.
+    """
+    from vllm.forward_context import set_forward_context
+
+    theirs, their_config = build("vllms")
+    custom_ops.install()
+    pluggable_layers.install()
+    models.install()
+    ours, our_config = build("aklrs")
+    assert type(ours.model.layers[0].mlp.act_fn).__name__ == "AklrSiluAndMul"
+    assert type(ours.model.layers[1].mlp.gate).__name__ == "AklrGateLinear"
     generator = torch.Generator(device="cuda").manual_seed(0)
     for m in (1, 5, 33):
         h = torch.randn(m, HIDDEN, generator=generator, device="cuda").to(torch.bfloat16)
@@ -284,14 +299,33 @@ def test_a_server_aklrs_moe_is_not_written_for_is_built_with_vllms_and_the_log_t
     from vllm.model_executor.models.deepseek_v2 import DeepseekV2MLP, DeepseekV2MoE
 
     models.install()
-    ours, _ = build("aklrs")  # one GPU and no quantization: not what AklrGlm53MoE is written for
+    ours, _ = build("aklrs")  # one GPU and no quantization: not what a MoE of AKLR's is written for
     assert type(ours.model).__name__ == "AklrGlm53Model"
     assert [type(layer.mlp) for layer in ours.model.layers] == [DeepseekV2MLP] + [DeepseekV2MoE] * 3
-    assert model_log == [
-        "AklrGlm53Model has vLLM's MoE, not AklrGlm53MoE: tensor parallel size 1 is not 8; "
-        "the weights are not quantized, fp8 is required",
-        "AklrGlm53Model is built with 4 AklrGlm53DecoderLayer",
-    ]
+    fp8, mxfp4, built = model_log
+    # then what the GPU and vLLM's settings here miss
+    assert fp8.startswith(
+        "AklrGlm53Model has vLLM's MoE, not AklrGlm53MoEFp8: tensor parallel size 1 is not 8; "
+        "the weights are not quantized, fp8 is required"
+    )
+    assert mxfp4.startswith(
+        "AklrGlm53Model has vLLM's MoE, not AklrGlm53MoEMxfp4: tensor parallel size 1 is not 8; "
+        "the weights are not quantized, a Quark MXFP4 checkpoint is required"
+    )
+    assert built == "AklrGlm53Model is built with 4 AklrGlm53DecoderLayer"
+
+
+def test_a_server_is_built_with_the_first_of_aklrs_moes_it_misses_nothing_of(build, model_log, monkeypatch):
+    """A model's MoEs are of one class: the MXFP4 one where the server misses something of the fp8 one
+    alone. Not to be run: the small model holds no MXFP4 weights.
+    """
+    from aklr.plugins.vllm.models.glm53.layers.moe.layer import AklrGlm53MoEMxfp4
+
+    monkeypatch.setattr(AklrGlm53MoEMxfp4, "unmet", staticmethod(lambda vllm_config: []))
+    models.install()
+    ours, _ = build("aklrs")
+    assert [type(layer.mlp).__name__ for layer in ours.model.layers[1:]] == ["AklrGlm53MoEMxfp4"] * 3
+    assert model_log == ["AklrGlm53Model is built with 4 AklrGlm53DecoderLayer, 3 AklrGlm53MoEMxfp4"]
 
 
 @pytest.mark.parametrize("moe", ["vLLM's", "AKLR's"])
@@ -312,30 +346,175 @@ def test_the_model_and_its_layers_are_built_as_vllm_builds_them(build, moe, requ
     for name, mine in modules(ours).items():
         vllms = modules(theirs)[name]
         assert isinstance(mine, type(vllms)), name  # vLLM's class, or AKLR's subclass of it
-        assert vars(mine).keys() == vars(vllms).keys(), name
+        # an AKLR class holds its call into AKLR besides
+        assert vars(mine).keys() - {"_aklr"} == vars(vllms).keys(), name
         for attribute, value in vars(vllms).items():
             if isinstance(value, bool | int | float | str | tuple | frozenset | None):
                 assert vars(mine)[attribute] == value, f"{name}.{attribute}"
 
 
+# what a server AKLR's MoE is written for has: its model's routing, then its parallel and quantization
+# settings
+SERVER = {
+    "scoring_func": "sigmoid",
+    "topk_method": "noaux_tc",
+    "n_group": 1,
+    "topk_group": 1,
+    "norm_topk_prob": True,
+    "n_shared_experts": 1,
+    "moe_router_dtype": "float32",
+    "tp": 8,
+    "ep": False,
+    "sequence_parallel": False,
+    "quantization": "fp8",
+    "block": [128, 128],
+}
+# what the GPU and vLLM's settings give such a server
+HERE = {"fnuz": True, "aiter": True, "merged": True}
+
+
 @pytest.mark.parametrize(
-    ("tp", "ep", "quantization", "missed"),
+    ("server", "here", "missed"),
     [
-        (8, False, "fp8", []),
-        (4, False, "fp8", ["tensor parallel size 4 is not 8"]),
-        (8, True, "fp8", ["expert parallel is on"]),
-        (8, False, None, ["the weights are not quantized, fp8 is required"]),
-        (8, False, "mxfp4", ["the weights are mxfp4, fp8 is required"]),
-        (1, True, None, ["tensor parallel size 1 is not 8", "expert parallel is on", "the weights are not"]),
+        ({}, {}, []),
+        ({"tp": 4}, {}, ["tensor parallel size 4 is not 8"]),
+        ({"ep": True}, {}, ["expert parallel is on"]),
+        ({"sequence_parallel": True}, {}, ["sequence parallel MoE is on"]),
+        ({"quantization": None}, {}, ["the weights are not quantized, fp8 is required"]),
+        ({"quantization": "mxfp4"}, {}, ["the weights are mxfp4, fp8 is required"]),
+        ({"block": None}, {}, ["the fp8 weights' block size is None, not [128, 128]"]),
+        ({}, {"fnuz": False}, ["the GPU's fp8 is not e4m3fnuz"]),
+        ({}, {"aiter": False}, ["aiter's fused MoE is off, VLLM_ROCM_USE_AITER=1 is required"]),
+        (
+            {},
+            {"merged": False},
+            ["the shared expert is not merged into the routed ones, VLLM_ROCM_USE_AITER_FUS"],
+        ),
+        (
+            {"n_group": 2, "moe_router_dtype": None},
+            {},
+            ["the model's n_group is 2, not 1", "the model's moe_router_dtype is None, not float32"],
+        ),
+        (
+            {"tp": 1, "ep": True, "quantization": None},
+            {},
+            ["tensor parallel size 1 is not 8", "expert parallel is on", "the weights are not"],
+        ),
     ],
 )
-def test_what_aklrs_moe_asks_of_a_servers_config(tp, ep, quantization, missed):
-    from aklr.plugins.vllm.models.glm53.layers.moe.layer import AklrGlm53MoE
+def test_what_aklrs_moe_asks_of_a_server(monkeypatch, server, here, missed):
+    from aklr.plugins.vllm.models.glm53.layers.moe import layer
 
+    server, here = SERVER | server, HERE | here
+    quantization, block = server.pop("quantization"), server.pop("block")
     config = SimpleNamespace(
-        parallel_config=SimpleNamespace(tensor_parallel_size=tp, enable_expert_parallel=ep),
-        quant_config=quantization and SimpleNamespace(get_name=lambda: quantization),
+        parallel_config=SimpleNamespace(
+            tensor_parallel_size=server.pop("tp"),
+            enable_expert_parallel=server.pop("ep"),
+            use_sequence_parallel_moe=server.pop("sequence_parallel"),
+        ),
+        quant_config=quantization and SimpleNamespace(get_name=lambda: quantization, weight_block_size=block),
+        model_config=SimpleNamespace(hf_config=SimpleNamespace(**server)),
     )
-    told = AklrGlm53MoE.unmet(config)
+    monkeypatch.setattr(layer.current_platform, "is_fp8_fnuz", lambda: here["fnuz"])
+    monkeypatch.setattr(layer.rocm_aiter_ops, "is_fused_moe_enabled", lambda: here["aiter"])
+    monkeypatch.setattr(layer.rocm_aiter_ops, "is_fusion_moe_shared_experts_enabled", lambda: here["merged"])
+    told = layer.AklrGlm53MoEFp8.unmet(config)
+    assert len(told) == len(missed)
+    assert all(line.startswith(start) for line, start in zip(told, missed, strict=True))
+
+
+# of a tensor in MXFP4, as a Quark checkpoint has it: fp4 values and an e8m0 scale per 32 columns
+FP4 = {
+    "dtype": "fp4",
+    "qscheme": "per_group",
+    "ch_axis": -1,
+    "group_size": 32,
+    "block_size": None,
+    "symmetric": None,
+    "round_method": "half_even",
+    "scale_type": "float",
+    "zero_point_type": "int32",
+    "scale_format": "e8m0",
+    "scale_calculation_mode": "even",
+    "mx_element_dtype": None,
+    "observer_cls": "PerBlockMXObserver",
+    "is_scale_quant": False,
+}
+# a Quark checkpoint's quantization_config whose experts are MXFP4, weights and inputs
+QUARK = {
+    "quant_method": "quark",
+    "global_quant_config": {
+        "input_tensors": FP4 | {"is_dynamic": True},
+        "output_tensors": None,
+        "weight": FP4 | {"is_dynamic": False},
+        "bias": None,
+        "target_device": None,
+    },
+    "exclude": [],
+    "layer_type_quant_config": {},
+    "layer_quant_config": {},
+    "export": {
+        "kv_cache_group": [],
+        "min_kv_scale": 0.0,
+        "pack_method": "reorder",
+        "weight_format": "real_quantized",
+        "weight_merge_groups": None,
+    },
+}
+# of a tensor in fp8 at one scale, as a Quark checkpoint has it: a weight's, and an input's
+FP8_WEIGHT = {"dtype": "fp8_e4m3", "qscheme": "per_tensor", "is_dynamic": False, "symmetric": True}
+FP8_INPUT = FP8_WEIGHT | {"is_dynamic": True}
+
+
+@pytest.mark.parametrize(
+    ("server", "here", "missed"),
+    [
+        ({}, {}, []),
+        ({"tp": 4, "ep": True}, {}, ["tensor parallel size 4 is not 8", "expert parallel is on"]),
+        ({"quantization": None}, {}, ["the weights are not quantized, a Quark MXFP4 checkpoint is required"]),
+        ({"quantization": "fp8"}, {}, ["the weights are fp8, a Quark MXFP4 checkpoint is required"]),
+        (
+            {"experts": {"weight": FP8_WEIGHT, "input_tensors": FP8_INPUT}},
+            {},
+            ["the experts' weights are not MXFP4"],
+        ),
+        ({"experts": {"input_tensors": None}}, {}, ["the experts' inputs are not quantized to MXFP4"]),
+        ({"experts": {"input_tensors": FP8_INPUT}}, {}, ["the experts' inputs are not quantized to MXFP4"]),
+        ({}, {"gfx950": False}, ["the GPU is not gfx950"]),
+        ({}, {"aiter": False}, ["aiter's fused MoE is off, VLLM_ROCM_USE_AITER=1 is required"]),
+        ({"n_group": 2}, {"merged": False}, ["the shared expert is not merged", "the model's n_group is 2"]),
+    ],
+)
+def test_what_aklrs_mxfp4_moe_asks_of_a_server(monkeypatch, server, here, missed):
+    """As the fp8 one's, but for the experts' format, which vLLM's own reading of a Quark checkpoint's
+    config tells, and the GPU.
+    """
+    from vllm.model_executor.layers.quantization.quark.quark import QuarkConfig
+
+    from aklr.plugins.vllm.models.glm53.layers.moe import layer
+
+    server = SERVER | {"quantization": "quark", "experts": {}, "first_k_dense_replace": 1} | server
+    here = HERE | {"gfx950": True} | here
+    quantization, experts = server.pop("quantization"), server.pop("experts")
+    if quantization == "quark":
+        quant = QuarkConfig.from_config(
+            QUARK | {"global_quant_config": QUARK["global_quant_config"] | experts}
+        )
+    else:
+        quant = quantization and SimpleNamespace(get_name=lambda: quantization)
+    config = SimpleNamespace(
+        parallel_config=SimpleNamespace(
+            tensor_parallel_size=server.pop("tp"),
+            enable_expert_parallel=server.pop("ep"),
+            use_sequence_parallel_moe=server.pop("sequence_parallel"),
+        ),
+        quant_config=quant,
+        model_config=SimpleNamespace(hf_config=SimpleNamespace(**server)),
+    )
+    monkeypatch.setattr(layer, "on_gfx950", lambda: here["gfx950"])
+    monkeypatch.setattr(layer.rocm_aiter_ops, "is_fused_moe_enabled", lambda: here["aiter"])
+    monkeypatch.setattr(layer.rocm_aiter_ops, "is_fusion_moe_shared_experts_enabled", lambda: here["merged"])
+    told = layer.AklrGlm53MoEMxfp4.unmet(config)
     assert len(told) == len(missed)
     assert all(line.startswith(start) for line, start in zip(told, missed, strict=True))

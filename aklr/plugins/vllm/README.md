@@ -171,7 +171,7 @@ class AklrGateLinear(GateLinear):
 
 1. 子类继承 vLLM 原来的类，`forward` 的参数和原来的一样。算子类自己的 `forward` 写的是任意参数，以它的 `forward_native` 的参数为准。
 2. `forward` 里只有一句：调 `api`。前后不加别的代码。
-3. 交给 Operator 的只能是 `forward` 的参数，或者对象上原样的属性。不能加工。
+3. 交给 Operator 的只能是 `forward` 的参数，或者对象上原样的属性，子模块上的也算（如 `self.gate.weight`）。不能加工。
 4. 整个 `forward` 一起接管。层的 `forward` 是一串步骤，比如 `RowParallelLinear.forward`：按卡切分输入，做 GEMM，在第 0 张卡上加 bias，多卡之间 all-reduce。Operator 负责其中的全部步骤。只换中间某一步的，不走这个入口。
 5. 只接管 `forward`，不接管 `forward_hip` 这类：vLLM 默认的配置下大部分算子不走 `forward_hip`。有的层 vLLM 不是从 `forward` 调的，比如 MoE 的 router 调的是 `select_experts`，这些先不接。
 6. 构造和权重加载不改。`__init__` 里只多建一个 `api`。
@@ -241,7 +241,7 @@ GLM-5.3 的块：
 
 | 块 | 目录 | 代替 vLLM 的 | 支持的配置 |
 |---|---|---|---|
-| MoE | `layers/moe/` | `DeepseekV2MoE` | TP 8，不开 EP，权重 FP8 |
+| MoE | `layers/moe/` | `DeepseekV2MoE` | TP 8，不开 EP，用 aiter 的 MoE 且共享专家并进普通专家（`VLLM_ROCM_USE_AITER=1`、`VLLM_ROCM_USE_AITER_FUSION_SHARED_EXPERTS=1`）。权重两种：FP8（`AklrGlm53MoEFp8`，scale 按 128×128 分块，GPU 的 fp8 是 e4m3fnuz，如 MI300X）；MXFP4（`AklrGlm53MoEMxfp4`，Quark 的 checkpoint，专家的权重和输入都是 MXFP4，gfx950，如 MI355X；还没有 kernel，每一步都是 vLLM 的） |
 | mono | `mono/` | `DeepseekV32Model.forward` 里纯 decode 的步子 | 还没做 |
 
 大的块包着小的块。一步里先问大的；大的接了，里面小的这一步就不跑。
@@ -254,8 +254,8 @@ models/glm53/
 │
 ├── layers/               解码层里的块，一块一个目录
 │   ├── moe/              MoE
-│   │   ├── layer.py      继承 vLLM 的 MoE：支持哪些配置、forward
-│   │   └── operator.py   它的 Operator，其余文件同 3.2
+│   │   ├── layer.py      继承 vLLM 的 MoE：一个基类，每种权重格式一个子类（支持哪些配置、forward）
+│   │   └── operator.py   它们的 Operator，一种权重格式一个；其余文件同 3.2，两个 Operator 共用
 │   └── attention/        attention
 │
 └── mono/                 整步的块，自成一体
@@ -265,7 +265,7 @@ models/glm53/
     └── ...
 ```
 
-现在有的是 `model.py` 和 `layers/moe/layer.py`。
+现在有的是 `model.py` 和 `layers/moe/`。
 
 - 以后要加接管整个解码层的块，也放在 `layers/` 里。
 - `mono/` 里面和 `sglang/mono_kernels/glm53/` 的结构相近。
@@ -282,7 +282,8 @@ class AklrGlm53DecoderLayer(DeepseekV32DecoderLayer):
     def __init__(self, vllm_config, prefix, config=None, topk_indices_buffer=None):
         torch.nn.Module.__init__(self)                 # 不调 vLLM 的构造函数，下面自己搭
         ...                                            # vLLM 的构造函数抄过来，只有放 MoE 的这一处不一样
-        moe = DeepseekV2MoE if AklrGlm53MoE.unmet(vllm_config) else AklrGlm53MoE
+        # MOES = (AklrGlm53MoEFp8, AklrGlm53MoEMxfp4)：按顺序问，第一个支持的；都不支持就是 vLLM 的
+        moe = next((moe for moe in MOES if not moe.unmet(vllm_config)), DeepseekV2MoE)
         self.mlp = moe(config=config, parallel_config=parallel_config,
                        quant_config=quant_config, prefix=f"{prefix}.mlp")
         ...
@@ -317,10 +318,11 @@ class AklrGlm53ForCausalLM(DeepseekV32ForCausalLM):
 
 抄来的构造函数只对 vLLM 0.35.0 成立，所以声明里写 `version="==0.35.0"`。换 vLLM 版本时，要和新版本的构造函数重新对照。`tests/plugins/vllm/test_models.py` 里有一个测试，核对我们搭出来的和 vLLM 搭出来的一样。
 
-搭好以后，`AKLR_LOG_LEVEL=INFO` 的日志里，每个进程有一行，列出模型里 AKLR 的类各有多少个。有块没放上去时，前面多一行原因：
+搭好以后，`AKLR_LOG_LEVEL=INFO` 的日志里，每个进程有一行，列出模型里 AKLR 的类各有多少个。有块没放上去时，前面写原因，我们的 MoE 每个一行：
 
 ```
-AklrGlm53Model has vLLM's MoE, not AklrGlm53MoE: expert parallel is on
+AklrGlm53Model has vLLM's MoE, not AklrGlm53MoEFp8: expert parallel is on
+AklrGlm53Model has vLLM's MoE, not AklrGlm53MoEMxfp4: expert parallel is on; the weights are fp8, a Quark MXFP4 checkpoint is required
 AklrGlm53Model is built with 75 AklrGateLinear, 78 AklrGlm53DecoderLayer, 3 AklrSiluAndMul
 ```
 
@@ -335,30 +337,45 @@ AklrGlm53Model is built with 75 AklrGateLinear, 78 AklrGlm53DecoderLayer, 3 Aklr
 以 MoE 为例，`layers/moe/layer.py`：
 
 ```python
-class AklrGlm53MoE(DeepseekV2MoE):
-    @staticmethod
-    def unmet(vllm_config) -> list[str]:
+class AklrGlm53MoE(DeepseekV2MoE):                     # 基类：各种权重格式共用的，自己不搭进模型
+    @classmethod
+    def unmet(cls, vllm_config) -> list[str]:
         """这台服务的配置里，这一块不支持的地方。都支持时是空的。"""
+        ...                                            # 只查模型的路由方式是不是 GLM-5.3 的
+        return missed
+
+
+class AklrGlm53MoEFp8(AklrGlm53MoE):                   # 权重是 FP8 的 MoE
+    @classmethod
+    def unmet(cls, vllm_config) -> list[str]:
         parallel, quant = vllm_config.parallel_config, vllm_config.quant_config
         missed = []
         if parallel.tensor_parallel_size != 8:
             missed.append(f"tensor parallel size {parallel.tensor_parallel_size} is not 8")
         if parallel.enable_expert_parallel:
             missed.append("expert parallel is on")
-        ...                                            # 权重不是 FP8
-        return missed
+        ...                                            # 权重不是分块的 FP8、没用 aiter 的 MoE
+        return missed + super().unmet(vllm_config)
+
+    def forward(self, hidden_states, already_sequence_parallel=False):
+        return self._aklr(hidden_states, already_sequence_parallel,
+                          self.gate.weight, ..., self.experts.router.top_k, ...)
 ```
 
 - 继承 vLLM 原来的类。vLLM 用 `isinstance` 找模型里的 MoE，子类它认得。
+- 基类只做简单的限制。TP、EP、权重格式这些由子类自己定：每种权重格式一个子类，各有各的 Operator。现在有 FP8 的 `AklrGlm53MoEFp8` 和 MXFP4 的 `AklrGlm53MoEMxfp4`，`model.py` 里按顺序问，第一个支持的搭进去。
+- 两个 Operator 写在同一个目录里：`operator.py` 里两个类，`reference.py`、`baseline.py`、`initializer.py` 里各两个，共用的部分（选专家、怎么建 vLLM 的层、怎么计时、gate 的权重）只写一份。workloads 各一个文件，kernel 文件里写它是哪个 Operator 的。
 - `unmet` 返回的是原因，不只是行不行：日志里要写出为什么没放上去。
 - 构造和权重加载不改。
-- `forward` 现在是 vLLM 的。有了 Operator 以后，`forward` 里只有一句调 `api`，`fallback` 是 vLLM 原来的 `forward`。写法和规则同 3.3、3.5。
+- `forward` 里只有一句调 `api`，`fallback` 是 vLLM 原来的 `forward`。写法和规则同 3.3、3.5。
+- Operator 算的是 vLLM 这个 `forward` 的全部：选专家、每个专家的两次 GEMM、加权求和。所以 `unmet` 里要把 Operator 假定的东西都查到，比如模型的路由方式。
 
 以后要加东西，改哪里：
 
 | 要做的 | 改哪里 |
 |---|---|
-| 多支持一种配置，如 TP 4 | 这一块的 `unmet`，再加这种配置的 kernel |
+| 多支持一种配置，如 TP 4 | 那个子类的 `unmet`，再加这种配置的 kernel |
+| 多支持一种权重格式 | `layers/moe/` 里加一个子类和它的 Operator；`model.py` 的 `MOES` 里加上它 |
 | 多一块，如 attention | 新建 `layers/attention/`；`AklrGlm53DecoderLayer.__init__` 里放 attention 的那一处 |
 | 把块做大，跨出一个类。如 MoE 连同它后面的多卡求和、norm | `AklrGlm53DecoderLayer` 写自己的 `forward` |
 | 整步 | `AklrGlm53Model` 写自己的 `forward`，见 4.8 |
@@ -440,7 +457,7 @@ vLLM 0.35.0 在 ROCm 上、默认配置下，哪些模型被编译（把模型�
 ## 6 还没做的
 
 - `pluggable_layers/gate_linear/`：gfx942 有 2 个 kernel，接 64 行以内的。65 行以上还没有。
-- `models/glm53/`：MoE 这一块换上了类，还没有 Operator，`forward` 是 vLLM 的。别的块和 `mono/` 还没做。
+- `models/glm53/`：MoE 这一块有 Operator，gfx942 有 1 个 kernel，1 到 16 个 token 时跑它（9 到 16 个 token 时 vLLM 自己算错，kernel 不用比它快），17 个以上跑 vLLM 的。别的块和 `mono/` 还没做。
 - 多卡的算子（3.6）还没接过。
 
 **还没定的：**
