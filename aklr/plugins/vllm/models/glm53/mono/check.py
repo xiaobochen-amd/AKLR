@@ -2,9 +2,10 @@
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
 """The check switch (AKLR_PLUGIN_VLLM_MONO_CHECK=1) for GLM-5.3: a step handed over is computed by vLLM's
-own embedding, layers and final norm, whose results are the step's, and each module AKLR has a kernel for is
-computed by the kernel too, on the inputs vLLM's module was given, and the log tells how the two compare. A
-module without a kernel is left out, so one module can be checked in a server before the others have kernels.
+own embedding, layers and final norm, whose results are the step's, and the embedding is computed by AKLR's
+kernel of it too, where there is one, on the inputs vLLM's was given, and the log tells how the two compare.
+The layers' kernels are not compared: a layer's kernel takes the whole stream and writes the layer's caches,
+and vLLM's own layer is given the stream in two parts and writes them too.
 
 It judges nothing: whether a kernel is right is told by its evaluation against the Reference.
 
@@ -18,6 +19,7 @@ from typing import Any
 import torch
 from vllm.config import CUDAGraphMode
 from vllm.forward_context import get_forward_context
+from vllm.models.common.ops.fused_allreduce_rms_norm import fused_allreduce_rms_norm
 
 from aklr.core.logger import logger
 from aklr.plugins.vllm.models.glm53.mono import CHECK_ENV
@@ -35,9 +37,9 @@ def format_line(index: Any, module: str, cells: Sequence[str]) -> str:
 
 
 class CheckedMonoRunner(MonoRunner):
-    """MonoRunner, but a step's embedding is vLLM's own, followed by AKLR's kernel of it on the same inputs
-    where there is one, for the first COMPARED_STEPS steps of each number of rows that are not captured
-    into a CUDA graph; rank 0 logs a step's comparisons.
+    """MonoRunner, but a step's embedding and layers are vLLM's own, the embedding followed by AKLR's
+    kernel of it on the same inputs where there is one, for the first COMPARED_STEPS steps of each number of
+    rows that are not captured into a CUDA graph; rank 0 logs a step's comparisons.
     """
 
     def __init__(self, model: Any, widths: tuple[int, ...]) -> None:
@@ -70,6 +72,17 @@ class CheckedMonoRunner(MonoRunner):
             logger.warning("%s", "\n".join([head, *self._lines]), rank=0)
         self._lines = None
         return out
+
+    def _run_layers(self, positions: torch.Tensor, hidden_states: Any) -> Any:
+        """vLLM's own layers in turn, as DeepseekV32Model.forward runs them: a layer is given what the one
+        before gave, its output, whose sum over the ranks is still owed, and the residual that is to be
+        added to. The last one's two are summed by the final norm.
+        """
+        residual = None
+        for layer in self._model.layers:
+            hidden_states, residual = layer(positions, hidden_states, residual)
+        hidden_states, _ = fused_allreduce_rms_norm(hidden_states, residual, self._model.norm)
+        return hidden_states
 
     def _embed(self, input_ids: torch.Tensor) -> Any:
         theirs = self._model.embed_input_ids(input_ids)

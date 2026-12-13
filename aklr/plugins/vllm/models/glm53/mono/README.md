@@ -25,14 +25,20 @@ vllm serve <原来的参数> --monokernel
 | 权重 | FP8，scale 按 128×128 分块 |
 | KV cache | `--kv-cache-dtype fp8_e4m3` |
 | speculative decoding | 不开 |
+| CUDA graph | decode 的 step 整步录图（`FULL`，vLLM 的默认），或者不录图（`--enforce-eager`）。只分段录图（`PIECEWISE`）不行：没有一个 step 会交给 mono |
+| 编译 | 不用 `torch.compile` 编译整个模型（compilation mode 不是 `STOCK_TORCH_COMPILE`） |
+| dual-batch overlap | 不开 |
+| 权重的位置 | 留在 GPU 上不动：不开 sleep mode，不把权重卸到 CPU，不开权重更新。kernel 原地读权重 |
 
 启动日志里有这样一行，就是生效了（要加 `AKLR_LOG_LEVEL=INFO`）。它写明哪些 step 交给了 AKLR，其他 step 仍由 vLLM 自己算：
 
 ```
-[aklr] monokernel aklr_glm53 runs decode steps of up to 16 rows: AKLR's kernel of the embedding, then vLLM's own layers and final norm; every other step runs vLLM's own forward
+[aklr] monokernel aklr_glm53 runs decode steps of up to 16 rows: AKLR's kernels of the embedding and of the layers, then vLLM's own final norm; every other step runs vLLM's own forward
 ```
 
-用不了的时候，服务启动失败并报错。AKLR 不会悄悄退回 vLLM 自己的代码。
+用不了的时候，服务报错退出。AKLR 不会悄悄退回 vLLM 自己的代码。
+
+报错的时刻：配置不满足、embedding 缺 kernel，是启动时。层缺 kernel，是第一个交给 mono 的 step：层的 kernel 在那时才选，因为 vLLM 在模型搭好以后才建 KV cache。vLLM 启动时录 CUDA graph，录之前先把这个 step 跑一遍，所以默认还是启动时报错；加了 `--enforce-eager` 不录图，就要到第一个请求才报错。
 
 | 报错里有 | 原因 | 怎么办 |
 |---|---|---|
@@ -61,8 +67,9 @@ SGLang 有官方的 mono-kernel 入口：它检查启动参数，模型加载完
 启动时：
 
 1. vLLM 用 `AklrGlm53Model` 搭模型。加了 `--monokernel`，它调 `config_disable_reasons`。有原因，服务起不来。
-2. 权重加载完，vLLM 调模型的 `process_weights_after_loading`。它调 `build`。AKLR 在这里给每种模块选好 kernel，并各运行一次，完成编译。
+2. 权重加载完，vLLM 调模型的 `process_weights_after_loading`。它调 `build`。AKLR 在这里给 embedding 选好 kernel，每个行数各运行一次，完成编译。
 3. `build` 返回一个 `MonoRunner` 对象。
+4. 第一个交给 mono 的 step（默认是 vLLM 录 CUDA graph 之前的预热）：AKLR 给三种层选好 kernel，每个行数在这一层自己的 cache 上各运行一次，完成编译。这要等 vLLM 建好 KV cache。这个 step 正在被录进 CUDA graph 的话，报错。
 
 每个 step：
 
@@ -82,15 +89,18 @@ SGLang 有官方的 mono-kernel 入口：它检查启动参数，模型加载完
 
 ```
 mono/
-├── __init__.py          各文件共用的代码：对照开关的名字，choose_kernels
+├── __init__.py          各文件共用的代码：对照开关的名字，choose_kernels，evaluated_sizes
 ├── spec.py              MonoRunner、build、config_disable_reasons
 ├── check.py             对照开关
-└── embed/               一种模块
-    ├── operator.py
-    ├── reference.py
-    ├── baseline.py
-    ├── initializer.py
-    └── traces/          评测用的 trace
+├── embed/               一种模块
+│   ├── operator.py
+│   ├── reference.py
+│   ├── baseline.py
+│   ├── initializer.py
+│   ├── traces/          评测用的 trace
+│   ├── impls/gfx950/    kernel
+│   └── results/gfx950/  kernel 的评测结果
+└── layers/              三种层，三个 Operator，文件和 embed/ 一样
 ```
 
 kernel 放在模块目录的 `impls/<架构>/<编号>.json`，它的评测结果放在 `results/<架构>/<编号>.results.json`。
@@ -105,6 +115,7 @@ kernel 放在模块目录的 `impls/<架构>/<编号>.json`，它的评测结果
 | `glm53/spec.py` | `mono/spec.py` | `MonoRunner`、`config_disable_reasons` |
 | `glm53/check.py` | `mono/check.py` | `CheckedMonoRunner` |
 | `glm53/embed/` | `mono/embed/` | Operator 的名字是 `vllm.glm53_embed@1` |
+| `glm53/layers/` | `mono/layers/` | `vllm.glm53_dense_index_layer@1`、`vllm.glm53_moe_index_layer@1`、`vllm.glm53_moe_layer@1` |
 
 ## 4 加一种模块
 
@@ -207,14 +218,18 @@ kernel 写过 vLLM 的 cache 的，对比完要把 vLLM 写的内容放回去。
 1. 只在自己的模型类里接。不改 vLLM 和 aiter 的函数、对象、环境变量。
 2. vLLM 的张量（权重、KV cache 等）原样传给 Operator。不为了 kernel 方便改布局或精度。
 3. 例外是 AKLR 的模块之间传的量。形式可以和 vLLM 的不同，但必须是同一个量，并在 Operator 的说明里写清楚。
-4. 缺 kernel 就报错，不退回 vLLM 自己的代码。kernel 只在启动时选一次。`SERVED_ROWS` 只列每种模块都支持的行数。
+4. 缺 kernel 就报错，不退回 vLLM 自己的代码。kernel 只选一次：embedding 的在启动时，层的在第一个交给 mono 的 step（见第 1 节）。`SERVED_ROWS` 只列每种模块都支持的行数。
 5. 层要么全用 kernel，要么全不用。混用时，每个交界都要多做一次转换。只写好一部分层时，用评测和对照开关验证，不接进服务。
 6. `MonoRunner.forward` 对照 vLLM 的一个确切版本。`requires` 和 `@vllm_model` 的 `version` 写成 `==x.y.z`，不写范围。
-7. `MonoRunner`、`CheckedMonoRunner` 和各个模块不在 `tests/` 里写测试：它们经过真的 Operator。模块由评测验证，`MonoRunner` 由对照开关和真实服务验证（第 4 节第 6 步）。
+7. 多卡的 kernel 等别的卡的数据，最多等 60 秒。超时让进程报错退出，不带着没等到的数据往下算。
+8. kernel 的源码不 import `aklr`、`aiter`、`sglang`、`vllm`。要用它们的辅助代码，就把文件拷进 kernel 的源码，保留文件头和许可证。
+9. `MonoRunner`、`CheckedMonoRunner` 和各个模块不在 `tests/` 里写测试：它们经过真的 Operator。模块由评测验证，`MonoRunner` 由对照开关和真实服务验证（第 4 节第 6 步）。
 
 ## 6 对照开关
 
-开发时用。服务照常由 vLLM 自己算，同时每个 kernel 用同一份输入再算一遍，两个结果的差距写进日志。
+开发时用。服务照常由 vLLM 自己算，同时 embedding 的 kernel 用同一份输入再算一遍，两个结果的差距写进日志。
+
+层的 kernel 不对比：层的 kernel 收的是完整的流，自己写这一层的 cache；vLLM 的层收的是分成两份的流，也写同一份 cache。打开对照开关时，层由 vLLM 自己算。
 
 ```bash
 AKLR_PLUGIN_VLLM_MONO_CHECK=1 vllm serve <原来的参数> --monokernel --enforce-eager
@@ -226,7 +241,7 @@ AKLR_PLUGIN_VLLM_MONO_CHECK=1 vllm serve <原来的参数> --monokernel --enforc
 
 ```
 [aklr] AKLR_PLUGIN_VLLM_MONO_CHECK: step 1 of 2 rows, AKLR's kernels against vLLM's own on the same inputs
-     embed              no kernel
+     embed              same
 ```
 
 `embed` 这一行写的是 kernel 的结果和 vLLM 自己的差多少：`same` 是完全一样，`0.5 apart at the most` 是差得最多的一个值差 0.5，`no kernel` 是这个行数没有 kernel。
@@ -234,7 +249,7 @@ AKLR_PLUGIN_VLLM_MONO_CHECK=1 vllm serve <原来的参数> --monokernel --enforc
 - 没有 kernel 的模块不报错。所以只写好一种模块时就能用。
 - 每种行数只比前 10 个 step。
 - 它只给数字，不判断对错。对错由评测判断。
-- 每个模块都多算一遍，又不用 CUDA graph，服务很慢。不要用它测速度。
+- 多算一遍，又不用 CUDA graph，服务很慢。不要用它测速度。
 
 ## 7 换 vLLM 版本
 

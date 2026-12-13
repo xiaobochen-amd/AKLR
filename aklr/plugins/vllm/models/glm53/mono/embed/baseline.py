@@ -1,12 +1,17 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
+import copy
+import math
+import statistics
+from collections.abc import Callable
 from typing import Any
 
 import torch
 import torch.distributed as dist
 
 from aklr.core.operator import DistBaseline
+from aklr.core.operator.baseline import REPLAYS, ROTATING_BUFFER_MB, WARMUP_CALLS, Performance
 
 
 class Glm53EmbedBaseline(DistBaseline):
@@ -15,7 +20,7 @@ class Glm53EmbedBaseline(DistBaseline):
     server makes its own, with the communicators a server's has.
     """
 
-    group: Any = None
+    group: Any = None  # vLLM's GroupCoordinator of the ranks
     layer: Any = None  # the VocabParallelEmbedding, built at the first call: its sizes are the call's
 
     @classmethod
@@ -45,3 +50,37 @@ class Glm53EmbedBaseline(DistBaseline):
             )
         cls.layer.weight.data = embed_weight  # the layer's own table is this call's, not copied
         return cls.layer(input_ids)
+
+    def profile(self, fn: Callable[..., Any], inputs: dict[str, Any]) -> Performance:
+        """As DistBaseline's, but the graph is captured as a server captures its own, inside its group's
+        graph_capture: one captured outside it faults when replayed.
+        """
+        from vllm.distributed.parallel_state import GraphCaptureContext
+
+        size = sum(v.nbytes for v in inputs.values() if isinstance(v, torch.Tensor))
+        copies = [copy.deepcopy(inputs) for _ in range(math.ceil(ROTATING_BUFFER_MB * 2**20 / size))]
+        stream = torch.cuda.Stream()
+        stream.wait_stream(torch.cuda.current_stream())
+        with torch.cuda.stream(stream):
+            for i in range(WARMUP_CALLS):
+                fn(**copies[i % len(copies)])
+        graph = torch.cuda.CUDAGraph()
+        with (
+            type(self).group.graph_capture(GraphCaptureContext(stream)),
+            torch.cuda.graph(graph, stream=stream),
+        ):
+            results = [fn(**c) for c in copies]
+        del results
+        dist.barrier()
+        graph.replay()
+        events = [
+            (torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True))
+            for _ in range(REPLAYS)
+        ]
+        for start, end in events:
+            start.record()
+            graph.replay()
+            end.record()
+        torch.cuda.synchronize()
+        ms = statistics.median(start.elapsed_time(end) for start, end in events) / len(copies)
+        return Performance(ms=ms, metrics=self.metrics(inputs, ms))

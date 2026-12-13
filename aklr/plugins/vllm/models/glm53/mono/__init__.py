@@ -4,8 +4,9 @@
 """GLM-5.3's mono kernel: AKLR's kernels run a whole step of the model, in a server started with vLLM's
 --monokernel. spec.py holds what runs a step (MonoRunner) and what a server is asked (config_disable_reasons),
 check.py the check switch, and each other directory a module of the step, an operator and its kernels. Here is
-what they share: the check switch's name (is_checking), and how a module's kernels are picked when a server
-starts (choose_kernels). It is laid out as AKLR's mono kernels for sglang are
+what they share: the check switch's name (is_checking), how a module's kernels are picked when a server
+starts (choose_kernels), and the sizes they were evaluated at (evaluated_sizes). It is laid out as AKLR's
+mono kernels for sglang are
 (aklr/plugins/sglang/mono_kernels).
 """
 
@@ -21,7 +22,7 @@ import torch
 import torch.distributed as dist
 
 from aklr.core.logger import logger
-from aklr.core.operator import DistOperator
+from aklr.core.operator import DistOperator, FixedValue
 from aklr.core.platform.device import arch
 from aklr.core.platform.versions import unsatisfied_requirements
 from aklr.core.runtime import select
@@ -138,6 +139,20 @@ def _missing_kernel_reason(operator: type[DistOperator], call: dict[str, Any]) -
             )
         told.append(f"kernel {path.stem}: {why}")
     return "; ".join(told) or f"there is no kernel of it in {directory / 'impls' / arch(device)}"
+
+
+def evaluated_sizes(operator: type[DistOperator], device: torch.device) -> dict[str, int]:
+    """The axes the operator's kernels on the device were evaluated at one size of, and that size. A call
+    that stands for a step's takes them for what vLLM sizes by its server (a cache, a table), which the
+    runtime picks a kernel by, though the kernel reads it whatever its size: the operator's fingerprint
+    leaves that size out.
+    """
+    return {
+        name: value.size
+        for row in read_table(operator, device)
+        for name, value in row.workload.axes.items()
+        if isinstance(value, FixedValue)
+    }
 
 
 def _fingerprint(operator: type[DistOperator], inputs: dict[str, Any]) -> tuple[Any, ...]:
