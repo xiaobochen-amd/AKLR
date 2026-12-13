@@ -118,7 +118,7 @@
 | 107 | MoE | `routing_from_hash` | `ops/triton/moe/moe_routing/routing.py` |  | ✓ |  |  |  |
 | 108 | MoE | `_run_moe_reduction` | `ops/flydsl/moe_kernels.py` | ✓ |  |  |  |  |
 | 109 | MoE | `topk_softmax` | `ops/moe_op.py` |  | ✓ |  |  |  |
-| 110 | GEMM | `gemm_a8w8_blockscale` | `ops/gemm_op_a8w8.py` | ✓ | ✓ | ✓ `gemm_a8w8_blockscale@1` | GLM-5.3(v) | `gemm/`，gfx942 有 2 个 kernel |
+| 110 | GEMM | `gemm_a8w8_blockscale` | `ops/gemm_op_a8w8.py` | ✓ | ✓ | ✓ `gemm_a8w8_blockscale@1` | GLM-5.3(v) | `gemm/`，gfx942 有 7 个 kernel，一种形状一个，接 32 行以内的 |
 | 111 | GEMM | `gemm_a8w8_blockscale_bpreshuffle` | `ops/gemm_op_a8w8.py` | ✓ | ✓ | ◐ `gemm_a8w8_blockscale_bpreshuffle@2` | GLM-5.3(s) | `gemm/`，gfx950 有 2 个 kernel，gfx942 有 1 个 |
 | 112 | GEMM | `tgemm.mm` | `tuned_gemm.py` | ✓ | ✓ | ✓ `gemm_a16w16@1` | GLM-5.3(s) |  |
 | 113 | GEMM | `batched_gemm_a8w8_mxscale` | `ops/batched_gemm_op_a8w8.py` | ✓ | ✓ | ✓ `batched_gemm_a8w8_mxscale@1` |  |  |
