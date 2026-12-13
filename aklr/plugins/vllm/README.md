@@ -439,7 +439,7 @@ vLLM 0.35.0 在 ROCm 上、默认配置下，哪些模型被编译（把模型�
 
 ## 6 还没做的
 
-- `pluggable_layers/gate_linear/` 还没有 kernel。
+- `pluggable_layers/gate_linear/`：gfx942 有 2 个 kernel，接 64 行以内的。65 行以上还没有。
 - `models/glm53/`：MoE 这一块换上了类，还没有 Operator，`forward` 是 vLLM 的。别的块和 `mono/` 还没做。
 - 多卡的算子（3.6）还没接过。
 

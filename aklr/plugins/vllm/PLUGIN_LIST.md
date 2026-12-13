@@ -83,7 +83,7 @@
 | `FusedMoERouter` | `model_executor/layers/fused_moe/router/fused_moe_router.py` | 没有自己的 `forward` | K3、Muse | |
 | `FusedTopKBiasRouter` | `model_executor/layers/fused_moe/router/fused_topk_bias_router.py` | 没有自己的 `forward` |  | |
 | `FusedTopKRouter` | `model_executor/layers/fused_moe/router/fused_topk_router.py` | 没有自己的 `forward` |  | |
-| `GateLinear` | `model_executor/layers/fused_moe/router/gate_linear.py` | `x` | GLM-5.3、DSV4、DSV4.1、K3、Muse、M3 | `pluggable_layers/gate_linear/`，还没有 kernel |
+| `GateLinear` | `model_executor/layers/fused_moe/router/gate_linear.py` | `x` | GLM-5.3、DSV4、DSV4.1、K3、Muse、M3 | `pluggable_layers/gate_linear/`，gfx942 有 2 个 kernel，接 64 行以内的 |
 | `GroupedTopKRouter` | `model_executor/layers/fused_moe/router/grouped_topk_router.py` | 没有自己的 `forward` | GLM-5.3 | |
 | `RoutingSimulatorRouter` | `model_executor/layers/fused_moe/router/routing_simulator_router.py` | 没有自己的 `forward` | K3、Muse | |
 | `ZeroExpertRouter` | `model_executor/layers/fused_moe/router/zero_expert_router.py` | 没有自己的 `forward` | K3、Muse | |
