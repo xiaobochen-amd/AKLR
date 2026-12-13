@@ -45,14 +45,14 @@ class TaskResult:
 
 
 @dataclass(frozen=True, kw_only=True)
-class Result:
+class WorkloadResult:
     """A kernel on one workload: the result of each task run on it."""
 
     workload: Workload
     tasks: tuple[TaskResult, ...]
 
     @classmethod
-    def from_json(cls, operator: type[Operator], data: dict[str, Any]) -> "Result":
+    def from_json(cls, operator: type[Operator], data: dict[str, Any]) -> "WorkloadResult":
         return cls(
             workload=operator.workload_from_json(data["workload"]),
             tasks=tuple(TaskResult.from_json(task) for task in data["tasks"]),
@@ -67,7 +67,7 @@ class Result:
 
 
 @dataclass(frozen=True, kw_only=True)
-class Results:
+class KernelResults:
     """A kernel's results file, results/<arch>/<id>.results.json,
     which evaluation writes and the runtime reads:
     the arch and machine they were measured on (the runtime goes by the arch alone), the seed and the groups
@@ -81,10 +81,10 @@ class Results:
     seed: int
     repeats: int
     hashes: dict[str, Any]  # kernel, template, stack, and traces: {path: hash}
-    results: tuple[Result, ...]
+    results: tuple[WorkloadResult, ...]
 
     @classmethod
-    def from_json(cls, operator: type[Operator], data: dict[str, Any]) -> "Results":
+    def from_json(cls, operator: type[Operator], data: dict[str, Any]) -> "KernelResults":
         return cls(
             kernel=data["kernel"],
             arch=data["arch"],
@@ -92,7 +92,7 @@ class Results:
             seed=data["seed"],
             repeats=data["repeats"],
             hashes=data["hashes"],
-            results=tuple(Result.from_json(operator, result) for result in data["results"]),
+            results=tuple(WorkloadResult.from_json(operator, result) for result in data["results"]),
         )
 
     def to_json(self) -> dict[str, Any]:
@@ -107,7 +107,7 @@ class Results:
         }
 
 
-def speedup(result: Result) -> float | None:
+def speedup(result: WorkloadResult) -> float | None:
     """How many times as fast as the baseline the kernel is on this workload; None if not measured."""
     performance = result.task("performance")
     if performance is None or not performance.metrics:  # not run, or nothing measured
@@ -115,7 +115,7 @@ def speedup(result: Result) -> float | None:
     return performance.metrics["baseline_ms"] / performance.metrics["kernel_ms"]
 
 
-def qualified(result: Result) -> bool:
+def qualified(result: WorkloadResult) -> bool:
     """Whether the kernel may be used on this workload, the one rule for the runtime and for CI: every task in
     REQUIRED_TASKS passed, and the kernel is at least MIN_SPEEDUP times as fast as the baseline or the
     baseline is wrong there. A task that did not run has not passed, and a workload not timed is not

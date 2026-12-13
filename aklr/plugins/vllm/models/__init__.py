@@ -15,8 +15,8 @@ from dataclasses import dataclass
 from typing import TypeVar
 
 from aklr.core.logger import logger
-from aklr.core.platform.env import switched_on
-from aklr.core.platform.versions import unmet, version
+from aklr.core.platform.env import env_flag
+from aklr.core.platform.versions import unsatisfied_requirements, version
 
 T = TypeVar("T", bound=type)
 
@@ -68,21 +68,21 @@ def declared_models() -> list[VllmModel]:
     return found
 
 
-def install() -> None:
+def register() -> None:
     """Registers with vLLM the class of each model declared, for the vLLM installed; a class for another
     vLLM is left out. Raises, and none is registered: a model.py that does not import, an architecture two
     declare, one vLLM has no model of, and an architecture another plugin has a class registered for.
-    Nothing with AKLR_PLUGIN or AKLR_PLUGIN_VLLM at 0. Installing again changes nothing.
+    Nothing with AKLR_PLUGIN or AKLR_PLUGIN_VLLM at 0. Registering again changes nothing.
     """
-    if not (switched_on("AKLR_PLUGIN") and switched_on("AKLR_PLUGIN_VLLM")):
+    if not (env_flag("AKLR_PLUGIN") and env_flag("AKLR_PLUGIN_VLLM")):
         return
     from vllm import ModelRegistry  # on use: AKLR also loads without vLLM
 
     served: dict[str, VllmModel] = {}  # by the architecture
     for model in declared_models():
-        missed = unmet({"vllm": model.version})
-        if missed:
-            logger.info("%s is not served: %s", model.path, "; ".join(missed))
+        unsatisfied = unsatisfied_requirements({"vllm": model.version})
+        if unsatisfied:
+            logger.info("%s is not served: %s", model.path, "; ".join(unsatisfied))
             continue
         if model.architecture in served:
             raise ValueError(

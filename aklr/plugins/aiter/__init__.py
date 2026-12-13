@@ -4,7 +4,7 @@
 from importlib.util import find_spec
 
 from aklr.core.logger import logger
-from aklr.core.platform.env import switched_on
+from aklr.core.platform.env import env_flag
 
 
 def enable_aiter_provider(source: str) -> None:
@@ -13,7 +13,7 @@ def enable_aiter_provider(source: str) -> None:
     aiter that has plugins (before 0.1.30); an aiter that fails to import raises, and so does an operator
     whose inputs are not its aiter function's parameters. Calling it again changes nothing.
     """
-    if not (switched_on("AKLR_PLUGIN") and switched_on("AKLR_PLUGIN_AITER")):
+    if not (env_flag("AKLR_PLUGIN") and env_flag("AKLR_PLUGIN_AITER")):
         return
     # looking for aiter.plugin imports aiter, which takes seconds and a GPU
     if find_spec("aiter") is None or find_spec("aiter.plugin") is None:

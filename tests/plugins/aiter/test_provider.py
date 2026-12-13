@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from aklr.core.platform.versions import unmet
+from aklr.core.platform.versions import unsatisfied_requirements
 from aklr.plugins import all_operators
 from aklr.plugins.aiter import enable_aiter_provider
 
@@ -23,7 +23,7 @@ def test_each_operator_of_the_plugin_is_served():
     ours = {
         operator
         for operator in all_operators().values()
-        if operator.name.startswith("aiter.") and not unmet(operator.requires)
+        if operator.name.startswith("aiter.") and not unsatisfied_requirements(operator.requires)
     }
     assert ours
     for operator in ours:  # each is checked: aiter has its function's parameters

@@ -107,13 +107,13 @@ def test_vllm_resolves_the_architecture_to_aklrs_class(logged):
     from vllm.models.deepseek_v32 import DeepseekV32ForCausalLM
 
     assert resolved() is DeepseekV32ForCausalLM  # vLLM's own, for the GPUs here
-    models.install()
+    models.register()
     ours = resolved()
     assert f"{ours.__module__}:{ours.__name__}" == OURS
     assert issubclass(ours, DeepseekV32ForCausalLM)
     assert ours.model_cls.__name__ == "AklrGlm53Model"
     assert logged == [f"{OURS} serves {GLM}"]
-    models.install()  # again: nothing changes
+    models.register()  # again: nothing changes
     assert resolved() is ours
 
 
@@ -121,7 +121,7 @@ def test_vllm_resolves_the_architecture_to_aklrs_class(logged):
 def test_switched_off_the_architecture_is_vllms(monkeypatch, logged, off):
     theirs = resolved()
     monkeypatch.setenv(off, "0")
-    models.install()
+    models.register()
     assert resolved() is theirs and not logged
 
 
@@ -140,7 +140,7 @@ def test_what_fails_a_check_raises_and_nothing_is_registered(monkeypatch, declar
     before = dict(ModelRegistry.models)
     declare(monkeypatch, glm53(architecture="DeepseekV32ForCausalLM"), *declared)
     with pytest.raises(ValueError, match=error):
-        models.install()
+        models.register()
     assert ModelRegistry.models == before
 
 
@@ -149,7 +149,7 @@ def test_a_model_for_another_vllm_is_left_to_vllm_and_the_others_are_registered(
 
     theirs = ModelRegistry.models["DeepseekV32ForCausalLM"]
     declare(monkeypatch, glm53(architecture="DeepseekV32ForCausalLM", version="==0.0.1"), glm53())
-    models.install()
+    models.register()
     assert ModelRegistry.models["DeepseekV32ForCausalLM"] is theirs
     assert resolved().__name__ == "AklrGlm53ForCausalLM"
     assert [" serves " in line for line in logged] == [False, True] and "is not ==0.0.1" in logged[0]
@@ -162,7 +162,7 @@ def test_an_architecture_another_plugin_has_registered_raises_and_names_the_way_
     ModelRegistry.register_model(GLM, theirs)
     registered = ModelRegistry.models[GLM]
     with pytest.raises(ValueError, match=f"another plugin has a class for {GLM} too.*VLLM_PLUGINS"):
-        models.install()
+        models.register()
     assert ModelRegistry.models[GLM] is registered
 
 
@@ -186,12 +186,13 @@ def build(tmp_path, one_gpu):
     reset_workspace_manager()
     init_workspace_manager(torch.device("cuda"))  # a worker's, which the attention layers take buffers from
 
-    def build(name):
+    def build(name, **settings):
         # a directory for each model: vLLM remembers the class it found for a model's path. And a config
         # for each: vLLM keeps a model's layers by name in its config
         (tmp_path / name).mkdir()
         (tmp_path / name / "config.json").write_text(json.dumps(TINY_GLM53))
-        config = VllmConfig(model_config=ModelConfig(model=str(tmp_path / name), dtype="bfloat16"))
+        model_config = ModelConfig(model=str(tmp_path / name), dtype="bfloat16")
+        config = VllmConfig(model_config=model_config, **settings)
         torch.set_default_dtype(torch.bfloat16)  # as vLLM's loader sets it while it builds a model
         try:
             with torch.device("cuda"):
@@ -228,7 +229,7 @@ def moe_is_written_for_any_server(monkeypatch):
     """
     from aklr.plugins.vllm.models.glm53.layers.moe.layer import AklrGlm53MoEFp8
 
-    monkeypatch.setattr(AklrGlm53MoEFp8, "unmet", staticmethod(lambda vllm_config: []))
+    monkeypatch.setattr(AklrGlm53MoEFp8, "config_disable_reasons", staticmethod(lambda vllm_config: []))
 
 
 def test_the_model_vllm_builds_has_aklrs_classes_in_the_three_places(
@@ -243,9 +244,9 @@ def test_the_model_vllm_builds_has_aklrs_classes_in_the_three_places(
     assert type(theirs).__name__ == "DeepseekV32ForCausalLM"
     assert [type(layer.mlp) for layer in theirs.model.layers] == [DeepseekV2MLP] + [DeepseekV2MoE] * 3
 
-    custom_ops.install()
-    pluggable_layers.install()
-    models.install()
+    custom_ops.register()
+    pluggable_layers.register()
+    models.register()
     ours, _ = build("aklrs")
     # the line a server's log has of each of its processes. SiluAndMul: the dense layer's, and the shared
     # expert's of each MoE, which vLLM builds unless it is told to merge it into the routed ones
@@ -277,9 +278,9 @@ def test_the_layers_of_aklrs_model_give_vllms_results(build):
     from vllm.forward_context import set_forward_context
 
     theirs, their_config = build("vllms")
-    custom_ops.install()
-    pluggable_layers.install()
-    models.install()
+    custom_ops.register()
+    pluggable_layers.register()
+    models.register()
     ours, our_config = build("aklrs")
     assert type(ours.model.layers[0].mlp.act_fn).__name__ == "AklrSiluAndMul"
     assert type(ours.model.layers[1].mlp.gate).__name__ == "AklrGateLinear"
@@ -298,7 +299,7 @@ def test_the_layers_of_aklrs_model_give_vllms_results(build):
 def test_a_server_aklrs_moe_is_not_written_for_is_built_with_vllms_and_the_log_tells_why(build, model_log):
     from vllm.model_executor.models.deepseek_v2 import DeepseekV2MLP, DeepseekV2MoE
 
-    models.install()
+    models.register()
     ours, _ = build("aklrs")  # one GPU and no quantization: not what a MoE of AKLR's is written for
     assert type(ours.model).__name__ == "AklrGlm53Model"
     assert [type(layer.mlp) for layer in ours.model.layers] == [DeepseekV2MLP] + [DeepseekV2MoE] * 3
@@ -316,13 +317,13 @@ def test_a_server_aklrs_moe_is_not_written_for_is_built_with_vllms_and_the_log_t
 
 
 def test_a_server_is_built_with_the_first_of_aklrs_moes_it_misses_nothing_of(build, model_log, monkeypatch):
-    """A model's MoEs are of one class: the MXFP4 one where the server misses something of the fp8 one
-    alone. Not to be run: the small model holds no MXFP4 weights.
+    """A model's MoEs are of one class: the MXFP4 one where the fp8 one alone has a reason
+    against the server. Not to be run: the small model holds no MXFP4 weights.
     """
     from aklr.plugins.vllm.models.glm53.layers.moe.layer import AklrGlm53MoEMxfp4
 
-    monkeypatch.setattr(AklrGlm53MoEMxfp4, "unmet", staticmethod(lambda vllm_config: []))
-    models.install()
+    monkeypatch.setattr(AklrGlm53MoEMxfp4, "config_disable_reasons", staticmethod(lambda vllm_config: []))
+    models.register()
     ours, _ = build("aklrs")
     assert [type(layer.mlp).__name__ for layer in ours.model.layers[1:]] == ["AklrGlm53MoEMxfp4"] * 3
     assert model_log == ["AklrGlm53Model is built with 4 AklrGlm53DecoderLayer, 3 AklrGlm53MoEMxfp4"]
@@ -336,7 +337,7 @@ def test_the_model_and_its_layers_are_built_as_vllm_builds_them(build, moe, requ
     if moe == "AKLR's":
         request.getfixturevalue("moe_is_written_for_any_server")
     theirs, _ = build("vllms")
-    models.install()
+    models.register()
     ours, _ = build("aklrs")
 
     def modules(model):
@@ -346,8 +347,8 @@ def test_the_model_and_its_layers_are_built_as_vllm_builds_them(build, moe, requ
     for name, mine in modules(ours).items():
         vllms = modules(theirs)[name]
         assert isinstance(mine, type(vllms)), name  # vLLM's class, or AKLR's subclass of it
-        # an AKLR class holds its call into AKLR besides
-        assert vars(mine).keys() - {"_aklr"} == vars(vllms).keys(), name
+        # an AKLR class holds its call into AKLR besides, and the model what --monokernel asks of it
+        assert vars(mine).keys() - {"_dispatch", "monokernel", "mono"} == vars(vllms).keys(), name
         for attribute, value in vars(vllms).items():
             if isinstance(value, bool | int | float | str | tuple | frozenset | None):
                 assert vars(mine)[attribute] == value, f"{name}.{attribute}"
@@ -374,7 +375,7 @@ HERE = {"fnuz": True, "aiter": True, "merged": True}
 
 
 @pytest.mark.parametrize(
-    ("server", "here", "missed"),
+    ("server", "here", "reasons"),
     [
         ({}, {}, []),
         ({"tp": 4}, {}, ["tensor parallel size 4 is not 8"]),
@@ -402,7 +403,7 @@ HERE = {"fnuz": True, "aiter": True, "merged": True}
         ),
     ],
 )
-def test_what_aklrs_moe_asks_of_a_server(monkeypatch, server, here, missed):
+def test_what_aklrs_moe_asks_of_a_server(monkeypatch, server, here, reasons):
     from aklr.plugins.vllm.models.glm53.layers.moe import layer
 
     server, here = SERVER | server, HERE | here
@@ -419,9 +420,9 @@ def test_what_aklrs_moe_asks_of_a_server(monkeypatch, server, here, missed):
     monkeypatch.setattr(layer.current_platform, "is_fp8_fnuz", lambda: here["fnuz"])
     monkeypatch.setattr(layer.rocm_aiter_ops, "is_fused_moe_enabled", lambda: here["aiter"])
     monkeypatch.setattr(layer.rocm_aiter_ops, "is_fusion_moe_shared_experts_enabled", lambda: here["merged"])
-    told = layer.AklrGlm53MoEFp8.unmet(config)
-    assert len(told) == len(missed)
-    assert all(line.startswith(start) for line, start in zip(told, missed, strict=True))
+    told = layer.AklrGlm53MoEFp8.config_disable_reasons(config)
+    assert len(told) == len(reasons)
+    assert all(line.startswith(start) for line, start in zip(told, reasons, strict=True))
 
 
 # of a tensor in MXFP4, as a Quark checkpoint has it: fp4 values and an e8m0 scale per 32 columns
@@ -468,7 +469,7 @@ FP8_INPUT = FP8_WEIGHT | {"is_dynamic": True}
 
 
 @pytest.mark.parametrize(
-    ("server", "here", "missed"),
+    ("server", "here", "reasons"),
     [
         ({}, {}, []),
         ({"tp": 4, "ep": True}, {}, ["tensor parallel size 4 is not 8", "expert parallel is on"]),
@@ -486,7 +487,7 @@ FP8_INPUT = FP8_WEIGHT | {"is_dynamic": True}
         ({"n_group": 2}, {"merged": False}, ["the shared expert is not merged", "the model's n_group is 2"]),
     ],
 )
-def test_what_aklrs_mxfp4_moe_asks_of_a_server(monkeypatch, server, here, missed):
+def test_what_aklrs_mxfp4_moe_asks_of_a_server(monkeypatch, server, here, reasons):
     """As the fp8 one's, but for the experts' format, which vLLM's own reading of a Quark checkpoint's
     config tells, and the GPU.
     """
@@ -515,6 +516,57 @@ def test_what_aklrs_mxfp4_moe_asks_of_a_server(monkeypatch, server, here, missed
     monkeypatch.setattr(layer, "on_gfx950", lambda: here["gfx950"])
     monkeypatch.setattr(layer.rocm_aiter_ops, "is_fused_moe_enabled", lambda: here["aiter"])
     monkeypatch.setattr(layer.rocm_aiter_ops, "is_fusion_moe_shared_experts_enabled", lambda: here["merged"])
-    told = layer.AklrGlm53MoEMxfp4.unmet(config)
-    assert len(told) == len(missed)
-    assert all(line.startswith(start) for line, start in zip(told, missed, strict=True))
+    told = layer.AklrGlm53MoEMxfp4.config_disable_reasons(config)
+    assert len(told) == len(reasons)
+    assert all(line.startswith(start) for line, start in zip(told, reasons, strict=True))
+
+
+def test_a_server_without_monokernel_has_no_mono_kernel(build):
+    models.register()
+    model, _ = build("plain")
+
+    assert model.model.mono is None
+
+
+def test_monokernel_in_a_server_the_mono_kernel_cannot_run_is_refused_when_the_model_is_built(build):
+    from vllm.config import KernelConfig
+
+    models.register()
+    # the small model's server: one GPU, its weights not quantized
+    told = r"--monokernel cannot run this setup: .*tensor parallel size 1 is not 8; .*fp8 is required"
+    with pytest.raises(ValueError, match=told):
+        build("mono", kernel_config=KernelConfig(monokernel=True))
+
+
+def test_with_monokernel_the_mono_kernel_is_built_after_the_weights_and_handed_the_steps_it_supports(
+    build, monkeypatch
+):
+    from vllm.config import KernelConfig
+    from vllm.models.deepseek_v32.amd.model import DeepseekV32Model
+
+    from aklr.plugins.vllm.models.glm53 import model as glm53_model
+
+    class Mono:
+        """In place of the mono kernel's MonoRunner: supports the steps of 4 rows."""
+
+        def __init__(self, model):
+            self.loaded = bool(model.embed_tokens.weight.abs().sum() > 0)  # the weights are the test's
+
+        def supports_step(self, positions, inputs_embeds):
+            return positions.shape[0] == 4
+
+        def forward(self, *given):
+            return ("the mono kernel's", *given)
+
+    monkeypatch.setattr(glm53_model.mono_spec, "config_disable_reasons", lambda vllm_config: [])
+    monkeypatch.setattr(glm53_model.mono_spec, "build", Mono)
+    monkeypatch.setattr(DeepseekV32Model, "forward", lambda self, *given: ("vLLM's", *given))
+    models.register()
+    model, _ = build("mono", kernel_config=KernelConfig(monokernel=True))
+    inner = model.model
+
+    assert isinstance(inner.mono, Mono) and inner.mono.loaded
+    ids, positions = torch.zeros(4, dtype=torch.int32), torch.arange(4)
+    assert inner(ids, positions) == ("the mono kernel's", ids, positions, None, None)
+    ids, positions = torch.zeros(5, dtype=torch.int32), torch.arange(5)
+    assert inner(ids, positions) == ("vLLM's", ids, positions, None, None)

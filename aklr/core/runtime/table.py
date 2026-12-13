@@ -8,11 +8,11 @@ from pathlib import Path
 
 import torch
 
-from aklr.core.kernel import Kernel, Results, qualified, speedup
+from aklr.core.kernel import Kernel, KernelResults, qualified, speedup
 from aklr.core.logger import logger
 from aklr.core.operator import Operator, Workload
 from aklr.core.platform.device import arch
-from aklr.core.platform.versions import unmet
+from aklr.core.platform.versions import unsatisfied_requirements
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -31,9 +31,9 @@ def read_table(operator: type[Operator], device: torch.device) -> tuple[Row, ...
     requires and the operator's, and its results are of its code as it is now; measured on any machine of
     the arch.
     """
-    missed = unmet(operator.requires)
-    if missed:
-        logger.info("%s is not used: %s", operator.name, "; ".join(missed))
+    unsatisfied = unsatisfied_requirements(operator.requires)
+    if unsatisfied:
+        logger.info("%s is not used: %s", operator.name, "; ".join(unsatisfied))
         return ()
     directory = Path(inspect.getfile(operator)).parent
     device_arch = arch(device)
@@ -45,10 +45,10 @@ def read_table(operator: type[Operator], device: torch.device) -> tuple[Row, ...
         kernel = Kernel.from_json(path.stem, operator, data)
         if kernel.arch != device_arch:
             raise ValueError(f"{path}: the kernel is for {kernel.arch}, its directory for {device_arch}")
-        reasons = unmet(kernel.requires)
+        reasons = unsatisfied_requirements(kernel.requires)
         results_path = directory / "results" / device_arch / f"{kernel.id}.results.json"
         results = (
-            Results.from_json(operator, json.loads(results_path.read_text()))
+            KernelResults.from_json(operator, json.loads(results_path.read_text()))
             if results_path.exists()
             else None
         )

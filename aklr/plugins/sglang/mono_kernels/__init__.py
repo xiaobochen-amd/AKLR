@@ -27,8 +27,8 @@ import torch.distributed as dist
 from aklr.core.logger import logger
 from aklr.core.operator import DistOperator, FixedValue
 from aklr.core.platform.device import arch
-from aklr.core.platform.env import switched_on
-from aklr.core.platform.versions import unmet
+from aklr.core.platform.env import env_flag
+from aklr.core.platform.versions import unsatisfied_requirements
 from aklr.core.runtime import select
 from aklr.core.runtime.table import read_table
 
@@ -77,20 +77,20 @@ def declared_models() -> list[SglMonoKernel]:
     return [model for model in _declared if model.package.startswith(f"{__name__}.")]
 
 
-def install() -> None:
+def register() -> None:
     """Registers with sglang the spec of each model declared, for the sglang installed. Nothing with
     AKLR_PLUGIN or AKLR_PLUGIN_SGLANG at 0.
     """
-    if not (switched_on("AKLR_PLUGIN") and switched_on("AKLR_PLUGIN_SGLANG")):
+    if not (env_flag("AKLR_PLUGIN") and env_flag("AKLR_PLUGIN_SGLANG")):
         return
-    from sglang.kernels.plugin_kernels.amd.spec import register
+    from sglang.kernels.plugin_kernels.amd.spec import register as register_spec
 
     for model in declared_models():
-        missed = unmet({"sglang": model.version})
-        if missed:
-            logger.info("%s has no mono kernel here: %s", model.architecture, "; ".join(missed))
+        unsatisfied = unsatisfied_requirements({"sglang": model.version})
+        if unsatisfied:
+            logger.info("%s has no mono kernel here: %s", model.architecture, "; ".join(unsatisfied))
             continue
-        register(
+        register_spec(
             backend=BACKEND, architecture=model.architecture, path=model.path, model_type=model.model_type
         )
         logger.info("%s has a mono kernel: %s", model.architecture, model.path)
@@ -194,15 +194,15 @@ def choose_kernels(operator: type[DistOperator], calls: Mapping[str, dict[str, A
 
 def _missing_kernel_reason(operator: type[DistOperator], call: dict[str, Any]) -> str:
     """Why the runtime picks no kernel for the call, as far as the files it reads tell (read_table)."""
-    missed = unmet(operator.requires)
-    if missed:
-        return "; ".join(missed)
+    unsatisfied = unsatisfied_requirements(operator.requires)
+    if unsatisfied:
+        return "; ".join(unsatisfied)
     bound = operator.definition.bind((), call)
     device = next(value.device for value in bound.values() if isinstance(value, torch.Tensor))
     qualified = {row.kernel.id for row in read_table(operator, device)}
     if qualified:
-        if not operator.accepts(bound):
-            return "the operator does not accept the call"
+        if not operator.supports(bound):
+            return "the operator does not support the call"
         return (
             f"its kernels ({', '.join(sorted(qualified))}) are qualified on other workloads than this call's"
         )
@@ -215,7 +215,7 @@ def _missing_kernel_reason(operator: type[DistOperator], call: dict[str, Any]) -
         if not results.exists():
             why = f"it has no results file, {results}"
         else:
-            why = "; ".join(unmet(data["requires"])) or (
+            why = "; ".join(unsatisfied_requirements(data["requires"])) or (
                 "its results do not qualify it: they are of other code, or a required task did not pass"
             )
         told.append(f"kernel {path.stem}: {why}")

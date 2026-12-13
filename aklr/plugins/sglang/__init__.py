@@ -14,5 +14,5 @@ def register() -> None:
     mono kernel for, served by AKLR.
     """
     enable_aiter_provider("aklr sglang plugin")
-    kernels.install()
-    mono_kernels.install()
+    kernels.register()
+    mono_kernels.register()

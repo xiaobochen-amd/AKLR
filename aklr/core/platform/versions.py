@@ -24,16 +24,16 @@ def version(name: str) -> str | None:
         return None
 
 
-def unmet(requires: dict[str, str]) -> list[str]:
+def unsatisfied_requirements(requires: dict[str, str]) -> list[str]:
     """What the installed libraries miss of requires, such as "aiter 0.1.29 is not ==0.1.30"; empty when
     they meet it. Versions are compared whole, whichever packaging is installed: 0.1.28.post1 is not
     0.1.28, and a dev build such as 0.1.31.dev5 comes between 0.1.30 and 0.1.31.
     """
-    missed = []
+    unsatisfied = []
     for name, specifier in requires.items():
         installed = version(name)
         if installed is None:
-            missed.append(f"{name} is not installed, {specifier} is required")
+            unsatisfied.append(f"{name} is not installed, {specifier} is required")
         elif not SpecifierSet(specifier).contains(installed, prereleases=True):
-            missed.append(f"{name} {installed} is not {specifier}")
-    return missed
+            unsatisfied.append(f"{name} {installed} is not {specifier}")
+    return unsatisfied

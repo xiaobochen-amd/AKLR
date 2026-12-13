@@ -40,9 +40,9 @@ class SiluAndMul(Operator):
     initializer = SiluAndMulInitializer
 
     @classmethod
-    def accepts(cls, call: dict[str, Any]) -> bool:
+    def supports(cls, call: dict[str, Any]) -> bool:
         """As Operator's, and x has an even number of columns: vLLM's raises on an odd one."""
-        return super().accepts(call) and call["x"].shape[1] % 2 == 0
+        return super().supports(call) and call["x"].shape[1] % 2 == 0
 
     @classmethod
     def infer_outputs(cls, call: dict[str, Any]) -> dict[str, torch.Tensor]:

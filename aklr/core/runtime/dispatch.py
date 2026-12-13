@@ -32,24 +32,24 @@ _tables: dict[tuple[type[Operator], str], tuple[Row, ...]] = {}  # by operator a
 _without: dict[type[Operator], bool] = {}  # whether no GPU of this process has a kernel of the operator
 _chosen: dict[tuple[type[Operator], tuple[Any, ...]], Choice | None] = {}  # by operator and fingerprint
 _runs: dict[str, Callable[..., Any]] = {}  # a kernel's code hash -> its function, built on its first call
-_apis = itertools.count()  # numbers the functions api makes, for their custom ops' names
+_dispatchers = itertools.count()  # numbers the functions dispatcher makes, for their custom ops' names
 
 
-def api(operator: type[Operator], fallback: Callable[..., Any]) -> Callable[..., Any]:
+def dispatcher(operator: type[Operator], fallback: Callable[..., Any]) -> Callable[..., Any]:
     """The operator's function, called as the engine's is: the kernel select picks, else fallback. While
     torch.compile traces, it is a torch custom op (custom_op), which the compiler does not trace into, so
     the pick is made at each call, not fixed in what it compiles. Otherwise it is the plain function: the
     custom op would cost a call 14 us. An operator that custom_op makes none of is the plain function
-    alone: traced, select gives None, and the fallback is what is compiled. Each call of api makes a custom
-    op of its own name: an operator may be given several fallbacks, one for each layer of a model, and torch
-    keeps one custom op to a name, the last made.
+    alone: traced, select gives None, and the fallback is what is compiled. Each call of dispatcher makes a
+    custom op of its own name: an operator may be given several fallbacks, one for each layer of a model,
+    and torch keeps one custom op to a name, the last made.
     """
 
     def plain(*args: Any, **kwargs: Any) -> Any:
         choice = select(operator, args, kwargs)
         return (fallback if choice is None else choice.run)(*args, **kwargs)
 
-    op = custom_op(operator, plain, f"{operator.name}_api{next(_apis)}")
+    op = custom_op(operator, plain, f"{operator.name}_dispatcher{next(_dispatchers)}")
     if op is None:
         return plain
 
@@ -62,8 +62,8 @@ def api(operator: type[Operator], fallback: Callable[..., Any]) -> Callable[...,
 def custom_op(operator: type[Operator], fn: Callable[..., Any], name: str) -> Callable[..., Any] | None:
     """fn, called as the operator's function is, as a torch custom op, aklr::<name>: the compiler takes it
     whole and learns its outputs from infer_outputs. None for an operator with an optional output, a custom
-    op returning a tensor or None not being one torch has. api makes one of what it picks; evaluation one of
-    a kernel's function, to run it as compiled code does.
+    op returning a tensor or None not being one torch has. dispatcher makes one of what it picks; evaluation
+    one of a kernel's function, to run it as compiled code does.
     """
     definition = operator.definition
     if any(output.optional for output in definition.outputs.values()):
@@ -120,7 +120,7 @@ def _signature(definition: Definition) -> inspect.Signature:
 def select(operator: type[Operator], args: tuple[Any, ...], kwargs: Mapping[str, Any]) -> Choice | None:
     """The kernel to run this call of the operator with: of those qualified here on a workload containing
     the call, the fastest, a workload fixed in full before one with ranges; None if there is none, or the
-    operator does not accept the call. It runs and builds nothing. What a call with the same fingerprint was
+    operator does not support the call. It runs and builds nothing. What a call with the same fingerprint was
     given is given again. None while torch.compile traces, so no pick is fixed in what it compiles; and None,
     not kept, for a call first seen while a CUDA graph is captured on its device, its kernel not yet run and
     so not compiled. An operator with no kernel qualified on any GPU of this process is given None as soon
@@ -146,7 +146,7 @@ def select(operator: type[Operator], args: tuple[Any, ...], kwargs: Mapping[str,
 
 def _choose(operator: type[Operator], call: dict[str, Any], device: torch.device) -> Choice | None:
     """What select gives a call whose fingerprint it has not seen."""
-    if not operator.accepts(call):
+    if not operator.supports(call):
         return None
     workload = operator.workload_from_call(call)
     rows = [row for row in _table(operator, device) if row.workload.contains(workload)]

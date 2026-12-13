@@ -15,11 +15,15 @@ from vllm.model_executor.models.deepseek_v2 import DeepseekV2MoE
 from vllm.platforms import current_platform
 from vllm.platforms.rocm import on_gfx950
 
-from aklr.core.runtime import api
+from aklr.core.runtime import dispatcher
 from aklr.plugins.vllm.models.glm53.layers.moe import operator
+from aklr.plugins.vllm.models.glm53.server_config import (
+    expert_parallel_disable_reasons,
+    fp8_weights_disable_reasons,
+    tensor_parallel_disable_reasons,
+)
 
-TP_SIZE = 8
-FP8_BLOCK = [128, 128]  # the rows and columns a scale of an fp8 weight covers, as vLLM's Fp8Config has it
+TP_SIZES = (8,)
 # how GLM-5.3 routes, of the model's config.json: one group of experts scored by sigmoid in float32, picked
 # with the correction bias, their weights normalized, and one shared expert
 ROUTING = {
@@ -40,10 +44,10 @@ class AklrGlm53MoE(DeepseekV2MoE):  # type: ignore[misc]  # vLLM's class, not in
     """
 
     @classmethod
-    def unmet(cls, vllm_config: Any) -> list[str]:
-        """What a server misses of what this class is written for, such as "the model's n_group is 2, not
-        1"; empty when it misses nothing. A server that misses any is built with vLLM's MoE. Here, that the
-        model routes as GLM-5.3 does; a subclass adds its own.
+    def config_disable_reasons(cls, vllm_config: Any) -> list[str]:
+        """Why a server of this config is not one this class is written for, such as "the model's n_group
+        is 2, not 1"; empty for one that is. A server given any reason is built with vLLM's MoE. Here, that
+        the model does not route as GLM-5.3 does; a subclass adds its own.
         """
         config = vllm_config.model_config.hf_config
         return [
@@ -60,7 +64,7 @@ class AklrGlm53MoEFp8(AklrGlm53MoE):
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
-        self._aklr = api(
+        self._dispatch = dispatcher(
             operator.Glm53MoEFp8,
             fallback=lambda hidden_states, already_sequence_parallel, *held: DeepseekV2MoE.forward(
                 self, hidden_states, already_sequence_parallel
@@ -68,7 +72,7 @@ class AklrGlm53MoEFp8(AklrGlm53MoE):
         )
 
     def forward(self, hidden_states: torch.Tensor, already_sequence_parallel: bool = False) -> torch.Tensor:
-        return self._aklr(
+        return self._dispatch(
             hidden_states,
             already_sequence_parallel,
             self.gate.weight,
@@ -82,21 +86,14 @@ class AklrGlm53MoEFp8(AklrGlm53MoE):
         )
 
     @classmethod
-    def unmet(cls, vllm_config: Any) -> list[str]:
+    def config_disable_reasons(cls, vllm_config: Any) -> list[str]:
         """The parallel settings, the weights' format, the GPU and vLLM's settings the operator's definition
         has, then the base's.
         """
-        quant = vllm_config.quant_config
-        missed = _parallel_unmet(vllm_config)
-        if quant is None:
-            missed.append("the weights are not quantized, fp8 is required")
-        elif quant.get_name() != "fp8":
-            missed.append(f"the weights are {quant.get_name()}, fp8 is required")
-        elif quant.weight_block_size != FP8_BLOCK:
-            missed.append(f"the fp8 weights' block size is {quant.weight_block_size}, not {FP8_BLOCK}")
+        reasons = _parallel_disable_reasons(vllm_config) + fp8_weights_disable_reasons(vllm_config)
         if not current_platform.is_fp8_fnuz():
-            missed.append("the GPU's fp8 is not e4m3fnuz")
-        return missed + _aiter_unmet() + super().unmet(vllm_config)
+            reasons.append("the GPU's fp8 is not e4m3fnuz")
+        return reasons + _aiter_disable_reasons() + super().config_disable_reasons(vllm_config)
 
 
 class AklrGlm53MoEMxfp4(AklrGlm53MoE):
@@ -106,7 +103,7 @@ class AklrGlm53MoEMxfp4(AklrGlm53MoE):
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
-        self._aklr = api(
+        self._dispatch = dispatcher(
             operator.Glm53MoEMxfp4,
             fallback=lambda hidden_states, already_sequence_parallel, *held: DeepseekV2MoE.forward(
                 self, hidden_states, already_sequence_parallel
@@ -114,7 +111,7 @@ class AklrGlm53MoEMxfp4(AklrGlm53MoE):
         )
 
     def forward(self, hidden_states: torch.Tensor, already_sequence_parallel: bool = False) -> torch.Tensor:
-        return self._aklr(
+        return self._dispatch(
             hidden_states,
             already_sequence_parallel,
             self.gate.weight,
@@ -128,16 +125,16 @@ class AklrGlm53MoEMxfp4(AklrGlm53MoE):
         )
 
     @classmethod
-    def unmet(cls, vllm_config: Any) -> list[str]:
+    def config_disable_reasons(cls, vllm_config: Any) -> list[str]:
         """The parallel settings, the experts' format, the GPU and vLLM's settings the operator's definition
         has, then the base's.
         """
         quant = vllm_config.quant_config
-        missed = _parallel_unmet(vllm_config)
+        reasons = _parallel_disable_reasons(vllm_config)
         if quant is None:
-            missed.append("the weights are not quantized, a Quark MXFP4 checkpoint is required")
+            reasons.append("the weights are not quantized, a Quark MXFP4 checkpoint is required")
         elif quant.get_name() != "quark":
-            missed.append(f"the weights are {quant.get_name()}, a Quark MXFP4 checkpoint is required")
+            reasons.append(f"the weights are {quant.get_name()}, a Quark MXFP4 checkpoint is required")
         else:
             # what vLLM takes the experts of a MoE layer to be; a checkpoint has one format for them all
             first = vllm_config.model_config.hf_config.first_k_dense_replace
@@ -145,29 +142,25 @@ class AklrGlm53MoEMxfp4(AklrGlm53MoE):
                 f"model.layers.{first}.mlp.experts", RoutedExperts
             )
             if weight != kMxfp4Static:
-                missed.append("the experts' weights are not MXFP4")
+                reasons.append("the experts' weights are not MXFP4")
             elif inputs != kMxfp4Dynamic:
-                missed.append("the experts' inputs are not quantized to MXFP4")
+                reasons.append("the experts' inputs are not quantized to MXFP4")
         if not on_gfx950():
-            missed.append("the GPU is not gfx950")
-        return missed + _aiter_unmet() + super().unmet(vllm_config)
+            reasons.append("the GPU is not gfx950")
+        return reasons + _aiter_disable_reasons() + super().config_disable_reasons(vllm_config)
 
 
-def _parallel_unmet(vllm_config: Any) -> list[str]:
-    """What a server misses of the parallel settings both formats' MoEs are written for so far."""
-    parallel = vllm_config.parallel_config
-    missed = []
-    if parallel.tensor_parallel_size != TP_SIZE:
-        missed.append(f"tensor parallel size {parallel.tensor_parallel_size} is not {TP_SIZE}")
-    if parallel.enable_expert_parallel:
-        missed.append("expert parallel is on")
-    if parallel.use_sequence_parallel_moe:
-        missed.append("sequence parallel MoE is on")
-    return missed
+def _parallel_disable_reasons(vllm_config: Any) -> list[str]:
+    """Of the parallel settings both formats' MoEs are written for so far."""
+    reasons = tensor_parallel_disable_reasons(vllm_config, TP_SIZES)
+    reasons += expert_parallel_disable_reasons(vllm_config)
+    if vllm_config.parallel_config.use_sequence_parallel_moe:
+        reasons.append("sequence parallel MoE is on")
+    return reasons
 
 
-def _aiter_unmet() -> list[str]:
-    """What a server misses of vLLM's settings for aiter both formats' MoEs are written for so far."""
+def _aiter_disable_reasons() -> list[str]:
+    """Of vLLM's settings for aiter both formats' MoEs are written for so far."""
     if not rocm_aiter_ops.is_fused_moe_enabled():
         return ["aiter's fused MoE is off, VLLM_ROCM_USE_AITER=1 is required"]
     if not rocm_aiter_ops.is_fusion_moe_shared_experts_enabled():

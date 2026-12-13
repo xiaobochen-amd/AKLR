@@ -26,8 +26,8 @@ def test_a_definition_whose_output_is_not_marked_mutable_is_refused():
 
 
 def test_an_operator_accepts_a_call_as_its_definition_has_it(operator):
-    assert operator.accepts(bound(operator, *call(4)))
-    assert operator.accepts(bound(operator, *call(4), negate=True))
+    assert operator.supports(bound(operator, *call(4)))
+    assert operator.supports(bound(operator, *call(4), negate=True))
 
 
 @pytest.mark.parametrize(
@@ -40,7 +40,7 @@ def test_an_operator_accepts_a_call_as_its_definition_has_it(operator):
     ],
 )
 def test_an_operator_does_not_accept_a_call_its_definition_has_not(operator, change):
-    assert not operator.accepts(bound(operator, *change(*call(4))))
+    assert not operator.supports(bound(operator, *change(*call(4))))
 
 
 def test_a_call_reads_as_a_workload_fixed_in_full(operator):
@@ -113,7 +113,7 @@ def test_the_inputs_made_for_a_workload_are_a_call_it_contains(operator):
     read = operator.workload_from_json(workload(4))
     groups = operator.inputs_from_workload(read, seed=0)
     assert len(groups) == 1
-    assert operator.accepts(groups[0])
+    assert operator.supports(groups[0])
     assert read.contains(operator.workload_from_call(groups[0]))
     again = operator.inputs_from_workload(read, seed=0)[0]
     assert torch.equal(groups[0]["a"], again["a"])  # the same seed, the same inputs

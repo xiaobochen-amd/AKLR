@@ -102,11 +102,11 @@ class SparseMlaFwd(Operator):
     initializer = SparseMlaFwdInitializer
 
     @classmethod
-    def accepts(cls, call: dict[str, Any]) -> bool:
+    def supports(cls, call: dict[str, Any]) -> bool:
         """Also what the Definition cannot say: the axis of 1, a KV entry a latent and a RoPE part and no
         more, d_v the latent's, one fp8 for all three, and topk_length left out.
         """
-        if not super().accepts(call):
+        if not super().supports(call):
             return False
         sizes = cls.axis_sizes(call)
         return (

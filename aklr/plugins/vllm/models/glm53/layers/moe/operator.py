@@ -109,11 +109,11 @@ class Glm53MoEFp8(Operator):
     initializer = Glm53MoEFp8Initializer
 
     @classmethod
-    def accepts(cls, call: dict[str, Any]) -> bool:
+    def supports(cls, call: dict[str, Any]) -> bool:
         """As Operator's, and the experts' weights are marked shuffled, the slots are the routed experts
         and one shared, and the sizes are those of the 128-blocks and of gate and up.
         """
-        if not super().accepts(call):
+        if not super().supports(call):
             return False
         sizes = cls.axis_sizes(call)
         return (
@@ -215,12 +215,12 @@ class Glm53MoEMxfp4(Operator):
     initializer = Glm53MoEMxfp4Initializer
 
     @classmethod
-    def accepts(cls, call: dict[str, Any]) -> bool:
+    def supports(cls, call: dict[str, Any]) -> bool:
         """As Operator's, and the experts' weights are marked shuffled, the slots are the routed experts
         and one shared, and the sizes are those of gate and up, of the bytes and the 32-groups, and whole
         in what the shuffles turn: 32 rows x 8 scales.
         """
-        if not super().accepts(call):
+        if not super().supports(call):
             return False
         sizes = cls.axis_sizes(call)
         return (

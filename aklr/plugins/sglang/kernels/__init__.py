@@ -18,9 +18,9 @@ from typing import Any, TypeVar
 
 from aklr.core.logger import logger
 from aklr.core.operator import Operator, Scalar
-from aklr.core.platform.env import switched_on
-from aklr.core.platform.versions import unmet
-from aklr.core.runtime import api
+from aklr.core.platform.env import env_flag
+from aklr.core.platform.versions import unsatisfied_requirements
+from aklr.core.runtime import dispatcher
 
 NAMESPACE = "sglang.kernels.ops."  # where sglang's runtime calls its kernels from
 
@@ -66,14 +66,14 @@ def declared_hooks() -> list[SglKernelHook]:
     return [hook for hook in _declared if hook.operator.__module__.startswith(f"{__name__}.")]
 
 
-def install() -> None:
+def register() -> None:
     """Has sglang wrap the function of each hook declared, by its HookRegistry: a call runs the kernel AKLR
     picks for it, and sglang's own function where AKLR has none. A hook for another sglang than the one
     installed, or whose operator's requires the installed libraries miss, is left out. A function the
     operator is not, or that two hooks name, raises, and none is wrapped. Does nothing with AKLR_PLUGIN or
     AKLR_PLUGIN_SGLANG at 0. sglang applies the hooks once its plugins are loaded.
     """
-    if not (switched_on("AKLR_PLUGIN") and switched_on("AKLR_PLUGIN_SGLANG")):
+    if not (env_flag("AKLR_PLUGIN") and env_flag("AKLR_PLUGIN_SGLANG")):
         return
     from sglang.srt.plugins.hook_registry import (  # on use: AKLR also loads without sglang
         HookRegistry,
@@ -83,9 +83,12 @@ def install() -> None:
     served: dict[str, type[Operator]] = {}  # by the function
     for hook in declared_hooks():
         # once each: the two mostly miss the same version
-        missed = dict.fromkeys(unmet({"sglang": hook.version}) + unmet(hook.operator.requires))
-        if missed:
-            logger.info("%s is not served: %s", hook.operator.name, "; ".join(missed))
+        unsatisfied = dict.fromkeys(
+            unsatisfied_requirements({"sglang": hook.version})
+            + unsatisfied_requirements(hook.operator.requires)
+        )
+        if unsatisfied:
+            logger.info("%s is not served: %s", hook.operator.name, "; ".join(unsatisfied))
             continue
         if hook.target in served:
             raise ValueError(f"{hook.target} is named by two hooks")
@@ -124,7 +127,7 @@ def _around(operator: type[Operator]) -> Callable[..., Any]:
 
     @functools.cache  # made at the first call: sglang's function is not known before
     def served(original: Callable[..., Any]) -> Callable[..., Any]:
-        return api(operator, original)
+        return dispatcher(operator, original)
 
     def around(original: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
         return served(original)(*args, **kwargs)

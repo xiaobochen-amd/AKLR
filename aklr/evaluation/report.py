@@ -5,21 +5,21 @@ import json
 from pathlib import Path
 from typing import Any
 
-from aklr.core.kernel import Results, TaskResult, qualified, speedup
+from aklr.core.kernel import KernelResults, TaskResult, qualified, speedup
 from aklr.core.operator import FixedValue, RangeValue, TensorValue, Value
 
 VERDICTS = {True: "pass", False: "FAIL", None: "measured"}
 ONE_LINE_WIDTH = 110  # a JSON dict or list this long or shorter is written on one line, as code is
 
 
-def write_results(results: Results, directory: Path) -> None:
+def write_results(results: KernelResults, directory: Path) -> None:
     """<id>.results.json and <id>.report.txt into directory."""
     directory.mkdir(parents=True, exist_ok=True)
     (directory / f"{results.kernel}.results.json").write_text(_dumps(results.to_json()) + "\n")
     (directory / f"{results.kernel}.report.txt").write_text(report(results) + "\n")
 
 
-def report(results: Results) -> str:
+def report(results: KernelResults) -> str:
     """A line per workload: its axes and the inputs that differ between the kernel's workloads, each task's
     verdict, the speedup, and whether it qualifies; under it, what went wrong, and a baseline that is wrong or
     raised, for someone to look into.

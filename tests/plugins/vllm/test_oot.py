@@ -35,14 +35,14 @@ def subclass(target: str, parent: str | None = None, version: str = ">=0", forwa
 
 
 @pytest.fixture
-def install(tmp_path, monkeypatch, logged):
-    """Installs the directories given, each by its name the source of its custom_op.py, None for a
-    directory without one, as custom_ops/'s are installed, and gives what vLLM then has registered, by
+def register(tmp_path, monkeypatch, logged):
+    """Registers the directories given, each by its name the source of its custom_op.py, None for a
+    directory without one, as custom_ops/'s are registered, and gives what vLLM then has registered, by
     vLLM's class, and the lines logged.
     """
     root = tmp_path.with_name(f"{tmp_path.name}_ops")
 
-    def install(directories: dict[str, str | None]) -> tuple[dict[str, type], list[str]]:
+    def register(directories: dict[str, str | None]) -> tuple[dict[str, type], list[str]]:
         from vllm.model_executor.custom_op import CustomOp, op_registry_oot
 
         root.mkdir()
@@ -54,18 +54,18 @@ def install(tmp_path, monkeypatch, logged):
                 (root / name / "custom_op.py").write_text(source)
         monkeypatch.syspath_prepend(root.parent)
         importlib.import_module(root.name)
-        oot.install_declared(root.name, "custom_op", custom_ops._declared, CustomOp, "forward_native")
+        oot.register_declared(root.name, "custom_op", custom_ops._declared, CustomOp, "forward_native")
         return dict(op_registry_oot), logged
 
-    yield install
+    yield register
     for name in [name for name in sys.modules if name.split(".")[0] == root.name]:
         del sys.modules[name]
 
 
-def test_a_subclass_is_registered_under_the_name_of_vllms_class(install, vllm_config):
+def test_a_subclass_is_registered_under_the_name_of_vllms_class(register, vllm_config):
     from vllm.model_executor.layers.activation import MulAndSilu
 
-    registered, logged = install({"mul_and_silu": subclass("MulAndSilu")})
+    registered, logged = register({"mul_and_silu": subclass("MulAndSilu")})
     (ours,) = registered.values()
     assert list(registered) == ["MulAndSilu"] and issubclass(ours, MulAndSilu)
     assert type(MulAndSilu()) is ours
@@ -93,44 +93,44 @@ def test_a_subclass_is_registered_under_the_name_of_vllms_class(install, vllm_co
         (HEAD + "raise RuntimeError('broken')\n", "broken"),
     ],
 )
-def test_what_fails_a_check_raises_and_nothing_is_registered(install, source, error):
+def test_what_fails_a_check_raises_and_nothing_is_registered(register, source, error):
     from vllm.model_executor.custom_op import op_registry_oot
 
     directories = {"first": subclass("NewGELU"), "failing": source, "last": subclass("FastGELU")}
     with pytest.raises((ValueError, ImportError, RuntimeError), match=re.escape(error)):
-        install(directories)
+        register(directories)
     assert not op_registry_oot
 
 
-def test_a_subclass_for_another_vllm_is_left_out_and_may_declare_the_class_of_another(install):
+def test_a_subclass_for_another_vllm_is_left_out_and_may_declare_the_class_of_another(register):
     old = subclass("NewGELU", version="==0.0.1")
-    registered, logged = install({"old": old, "new": subclass("NewGELU"), "last": subclass("FastGELU")})
+    registered, logged = register({"old": old, "new": subclass("NewGELU"), "last": subclass("FastGELU")})
     assert sorted(registered) == ["FastGELU", "NewGELU"]
     (line,) = [line for line in logged if "is not served" in line]
     assert "old" in line and "is not ==0.0.1" in line
     assert registered["NewGELU"].__module__.endswith(".new.custom_op")
 
 
-def test_a_file_whose_classes_are_each_defined_under_another_vllm_is_left_out(install):
+def test_a_file_whose_classes_are_each_defined_under_another_vllm_is_left_out(register):
     """A class of vLLM's that a later vLLM has elsewhere is imported under the vLLM it is there in, and
     the subclass defined with it: with another vLLM the file declares nothing, and still imports.
     """
     other = (
-        "from aklr.core.platform.versions import unmet\n"
+        "from aklr.core.platform.versions import unsatisfied_requirements\n"
         "from aklr.plugins.vllm.custom_ops import vllm_custom_op\n\n"
-        'if not unmet({"vllm": "==0.0.1"}):\n'
+        'if not unsatisfied_requirements({"vllm": "==0.0.1"}):\n'
         "    from vllm.where_it_was_then import NewGELU\n\n"
         '    @vllm_custom_op(target="NewGELU", version="==0.0.1")\n'
         "    class Ours(NewGELU):\n"
         "        pass\n"
     )
-    registered, logged = install({"other": other, "last": subclass("FastGELU")})
+    registered, logged = register({"other": other, "last": subclass("FastGELU")})
     assert list(registered) == ["FastGELU"]
     (line,) = [line for line in logged if "is not served" in line]
     assert "other.custom_op" in line and "declares no class" in line
 
 
-def test_a_class_another_plugin_has_registered_raises_and_names_the_way_to_choose(install):
+def test_a_class_another_plugin_has_registered_raises_and_names_the_way_to_choose(register):
     from vllm.model_executor.custom_op import CustomOp, op_registry_oot
     from vllm.model_executor.layers.activation import NewGELU
 
@@ -139,10 +139,10 @@ def test_a_class_another_plugin_has_registered_raises_and_names_the_way_to_choos
         pass
 
     with pytest.raises(ValueError, match=r"another plugin has a class for NewGELU too.*Theirs.*VLLM_PLUGINS"):
-        install({"first": subclass("NewGELU"), "last": subclass("FastGELU")})
+        register({"first": subclass("NewGELU"), "last": subclass("FastGELU")})
     assert op_registry_oot == {"NewGELU": Theirs}
 
 
-def test_a_directory_without_the_file_is_passed_over(install):
-    registered, logged = install({"first": subclass("NewGELU"), "empty": None})
+def test_a_directory_without_the_file_is_passed_over(register):
+    registered, logged = register({"first": subclass("NewGELU"), "empty": None})
     assert list(registered) == ["NewGELU"] and len(logged) == 1

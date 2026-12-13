@@ -48,12 +48,12 @@ SGLang 也会给草稿模型打一行 `monokernel aklr_glm53_nextn ... runs targ
 1. AKLR 把模型登记给 SGLang。只登记 SGLang 版本相符的模型。
 2. SGLang 读这个模型的 `SPEC`（在 `spec.py` 里），检查启动参数。`SPEC` 里写了接管哪些行数的 step。
 3. 模型加载完，SGLang 调用 `SPEC.build`。AKLR 在这里给每种模块选好 kernel，并各运行一次，完成编译。
-4. `SPEC.build` 返回一个 `Built` 对象。
+4. `SPEC.build` 返回一个 `MonoRunner` 对象。
 
 每个 step：
 
-1. SGLang 把属于 AKLR 的 step 交给 `Built.forward`。
-2. `Built.forward` 是照着 SGLang 这个模型的 forward 写的。它按同样的顺序，一个模块一个模块地调用 kernel。
+1. SGLang 把属于 AKLR 的 step 交给 `MonoRunner.forward`。
+2. `MonoRunner.forward` 是照着 SGLang 这个模型的 forward 写的。它按同样的顺序，一个模块一个模块地调用 kernel。
 3. 没有做成模块的部分（比如最后的 norm），调用 SGLang 自己的。
 
 草稿模型（推测解码里提出候选 token 的模型）是 SGLang 另外加载的一个模型，有自己的 `SPEC`。SGLang 的入口只把主模型的 step 交给 spec，不交草稿模型的。所以草稿模型的 `SPEC.build` 自己包住它的 forward：行数在支持范围内的草稿 step 用 kernel，其他 step 调用原来的 forward。
@@ -65,8 +65,8 @@ mono_kernels/
 ├── __init__.py          各模型共用的代码
 └── glm53/               一个模型
     ├── __init__.py      声明这个模型
-    ├── spec.py          SPEC 和 Built
-    ├── draft.py         草稿模型的 SPEC 和 BuiltDraft
+    ├── spec.py          SPEC 和 MonoRunner
+    ├── draft.py         草稿模型的 SPEC 和 DraftMonoRunner
     ├── check.py         对照开关
     ├── embed/           一种模块
     │   ├── operator.py
@@ -148,7 +148,7 @@ python -m aklr evaluate \
 启动时选 kernel。每个行数给一次调用的输入，形状和真实的 step 一样：
 
 ```python
-# Built.__init__
+# MonoRunner.__init__
 ids = {f"{rows} rows": torch.zeros(rows, dtype=torch.int64, device=self._embed_weight.device) for rows in widths}
 self._embed_kernel = choose_kernels(Glm53Embed, {name: self._embed_call(of) for name, of in ids.items()})
 ```
@@ -156,7 +156,7 @@ self._embed_kernel = choose_kernels(Glm53Embed, {name: self._embed_call(of) for 
 每个 step，在 SGLang 调用这个模块的位置调用 kernel：
 
 ```python
-# Built.forward
+# MonoRunner.forward
 call = {"input_ids": input_ids, "embed_weight": self._embed_weight}
 hidden_states = self._embed_kernel(**call)(**call)
 ```
@@ -168,7 +168,7 @@ hidden_states = self._embed_kernel(**call)(**call)
 **第 5 步：接进 `check.py`。** 在同一个位置先调用 SGLang 自己的模块，再用同一份输入调用 kernel，对比，写一行日志。返回 SGLang 的结果。
 
 ```python
-# Checked
+# CheckedMonoRunner
 def _embed(self, input_ids):
     theirs = self._model.model.embed_tokens(input_ids)
     if self._lines is not None:
@@ -236,15 +236,15 @@ SPEC = MonoSpec(
 | `devices` | 每种架构接管哪些行数、支持哪些 TP 大小 |
 | `config_disable_reasons` | 一个函数，返回这组启动参数下不能用的原因。必须包含 `conflict_reasons(hf_config)` 的结果 |
 | `model_disable_reasons` | 一个函数，返回模型加载后不能用的原因。比如 logits 的算法和 kernel 的不一样 |
-| `build` | 一个函数，返回 `Built`。对照开关打开时（`is_checking()`）返回 `Checked` |
+| `build` | 一个函数，返回 `MonoRunner`。对照开关打开时（`is_checking()`）返回 `CheckedMonoRunner` |
 
-`Built.forward` 照着 SGLang 这个模型的 forward 写。参数是 `plan` 加上原 forward 的参数。只保留会走到的分支，去掉的分支用断言守住。
+`MonoRunner.forward` 照着 SGLang 这个模型的 forward 写。参数是 `plan` 加上原 forward 的参数。只保留会走到的分支，去掉的分支用断言守住。
 
-草稿模型的 `BuiltDraft` 同样照着草稿模型的 forward 写。它在构造时包住 `model.forward`，见 `glm53/draft.py`。
+草稿模型的 `DraftMonoRunner` 同样照着草稿模型的 forward 写。它在构造时包住 `model.forward`，见 `glm53/draft.py`。
 
-**第 3 步：写 `check.py`。** `Checked` 继承 `Built`，把调用 kernel 的地方换成“SGLang 算，kernel 再算一遍，对比”。
+**第 3 步：写 `check.py`。** `CheckedMonoRunner` 继承 `MonoRunner`，把调用 kernel 的地方换成“SGLang 算，kernel 再算一遍，对比”。
 
-**第 4 步：加测试。** 在 `tests/plugins/sglang/` 里，用假的层和假的 kernel 测 `Built` 的调用顺序。再记下 `Built.forward` 对照的那几个 SGLang 函数的源码哈希（见第 8 节）。
+**第 4 步：加测试。** 在 `tests/plugins/sglang/` 里，用假的层和假的 kernel 测 `MonoRunner` 的调用顺序。再记下 `MonoRunner.forward` 对照的那几个 SGLang 函数的源码哈希（见第 8 节）。
 
 **第 5 步：按第 4 节，一种一种地加模块。**
 
@@ -259,11 +259,11 @@ SPEC = MonoSpec(
 3. 例外是 AKLR 的模块之间传的量。形式可以和 SGLang 的不同，但必须是同一个量，并在 Operator 的说明里写清楚。例如 SGLang 的层之间传“这一层的输出”和“residual”两部分，`glm53` 的层之间传两者的和。
 4. 缺 kernel 就报错，不退回 SGLang 自己的代码。kernel 只在启动时选一次。`SPEC` 只声明每种模块都支持的行数。
 5. 层要么全用 kernel，要么全不用。混用时，每个交界都要多跑一个 kernel 做转换。只写好一部分层时，用评测和对照开关验证，不接进服务。
-6. `Built.forward` 对照 SGLang 的一个确切版本。声明里的 `version` 写成 `==x.y.z`，不写范围。
+6. `MonoRunner.forward` 对照 SGLang 的一个确切版本。声明里的 `version` 写成 `==x.y.z`，不写范围。
 7. 声明里必须写 `model_type`。这样别的 plugin 登记的 spec 不会和 AKLR 的互相覆盖。
 8. 多卡的 kernel 等别的卡的数据，最多等 60 秒。超时让进程报错退出，不带着没等到的数据往下算。
 9. kernel 的源码不 import `aklr`、`aiter`、`sglang`、`vllm`。要用它们的辅助代码，就把文件拷进 kernel 的源码，保留文件头和许可证。
-10. `tests/plugins/sglang/` 只测 `Built` 的调用顺序，用假的层和假的 kernel。真实的 kernel 由评测测。
+10. `tests/plugins/sglang/` 只测 `MonoRunner` 的调用顺序，用假的层和假的 kernel。真实的 kernel 由评测测。
 
 ## 7 对照开关
 
@@ -317,8 +317,8 @@ AKLR_PLUGIN_SGLANG_MONO_CHECK: draft model, DRAFT_EXTEND_V2 step 3 of 16 rows, A
    pytest tests/plugins/sglang/test_mono_kernels.py
    ```
 
-   测试里记着 `Built.forward` 对照的 SGLang 函数的源码哈希。函数有改动，测试就失败。
-2. 失败时，读 SGLang 改了什么，对照修改 `Built`，再把新的哈希写进测试。
+   测试里记着 `MonoRunner.forward` 对照的 SGLang 函数的源码哈希。函数有改动，测试就失败。
+2. 失败时，读 SGLang 改了什么，对照修改 `MonoRunner`，再把新的哈希写进测试。
 3. 把 `version` 和各个 Operator 的 `requires` 改成新版本。不改的话，评测会跳过这些 kernel。
 4. 重新评测每个 kernel。再按第 4 节第 6 步在真实服务里验证。
 

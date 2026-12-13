@@ -30,9 +30,9 @@ class Operator:
     initializer: type[Initializer]
 
     @classmethod
-    def accepts(cls, call: dict[str, Any]) -> bool:
-        """Whether the call is one the Definition allows; a call not accepted is left to the engine. An
-        operator overrides this for what its Definition cannot say, with super().accepts(call) and its own.
+    def supports(cls, call: dict[str, Any]) -> bool:
+        """Whether the call is one the Definition allows; a call not supported is left to the engine. An
+        operator overrides this for what its Definition cannot say, with super().supports(call) and its own.
         The runtime asks once per fingerprint, so it goes by nothing the fingerprint leaves out.
         """
         for name, arg in cls.definition.inputs.items():
@@ -63,7 +63,7 @@ class Operator:
 
     @classmethod
     def workload_from_call(cls, call: dict[str, Any]) -> Workload:
-        """The workload an accepted call reads as, fixed in full."""
+        """The workload a supported call reads as, fixed in full."""
         inputs: dict[str, Value] = {}
         for name, arg in cls.definition.inputs.items():
             value = call[name]
@@ -120,7 +120,7 @@ class Operator:
     @classmethod
     def inputs_from_workload(cls, workload: Workload, seed: int) -> list[dict[str, Any]]:
         """The groups of inputs the Initializer makes for the workload, the same for the same seed. Raises
-        ValueError unless there is one at least, and each is a call the operator accepts and the workload
+        ValueError unless there is one at least, and each is a call the operator supports and the workload
         contains.
         """
         made_by = cls.initializer.__name__
@@ -133,8 +133,8 @@ class Operator:
                     f"{made_by} made inputs {sorted(group)}, "
                     f"not the definition's {sorted(cls.definition.inputs)}"
                 )
-            if not cls.accepts(group):
-                raise ValueError(f"{made_by} made inputs {cls.name} does not accept")
+            if not cls.supports(group):
+                raise ValueError(f"{made_by} made inputs {cls.name} does not support")
             made = cls.workload_from_call(group)
             if not workload.contains(made):
                 raise ValueError(f"{made_by} made inputs outside the workload: {made.to_json()}")
@@ -238,7 +238,7 @@ def _tensor_key(tensor: torch.Tensor) -> tuple[Any, ...]:
         tensor.device,  # triton keeps its versions per device
         tensor.data_ptr() % 16 == 0,  # triton: an address divisible by 16 or not
         tensor.untyped_storage().nbytes() <= 2**31 - 1,  # triton on AMD: within 2 GB or not
-        # its marks, which accepts may go by
+        # its marks, which supports may go by
         tuple(sorted(item for item in attributes.items() if type(item[1]) in MARK_TYPES))
         if attributes
         else (),

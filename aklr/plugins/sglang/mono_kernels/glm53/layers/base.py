@@ -35,12 +35,12 @@ class Glm53Layer(DistOperator):
         return super().fingerprint(call | sized)
 
     @classmethod
-    def accepts(cls, call: dict[str, Any]) -> bool:
+    def supports(cls, call: dict[str, Any]) -> bool:
         """As Operator's, and the fp8 linear weights are marked shuffled, as sglang's are: the reference
         reads them so.
         """
         weights = [call[f"{name}_weight"] for name in FP8_LINEARS if f"{name}_weight" in call]
-        return super().accepts(call) and all(getattr(weight, SHUFFLED, False) is True for weight in weights)
+        return super().supports(call) and all(getattr(weight, SHUFFLED, False) is True for weight in weights)
 
 
 class Glm53SelectingLayer(Glm53Layer):

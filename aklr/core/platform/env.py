@@ -4,7 +4,7 @@
 import os
 
 
-def switched_on(name: str) -> bool:
+def env_flag(name: str) -> bool:
     """Whether the switch, an environment variable such as AKLR_PLUGIN, is on: 1, its default, or 0; anything
     else raises.
     """

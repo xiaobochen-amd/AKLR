@@ -5,7 +5,7 @@
 sglang's own embedding, layers and output layer, whose results are the step's, and each part AKLR has a
 kernel for is computed by the kernel too, on the inputs sglang's part was given, and the log tells how the
 two compare. A part without a kernel is left out, so one kind of layer can be checked in a server before
-the others have kernels. The draft model's steps alike (CheckedDraft).
+the others have kernels. The draft model's steps alike (CheckedDraftMonoRunner).
 
 It judges nothing: sglang's own MoE layers do not give a step the same twice, and whether a kernel is right
 is told by its evaluation against the Reference.
@@ -27,9 +27,9 @@ from sglang.srt.utils import BumpAllocator
 
 from aklr.core.logger import logger
 from aklr.plugins.sglang.mono_kernels import CHECK_ENV
-from aklr.plugins.sglang.mono_kernels.glm53.draft import BuiltDraft
+from aklr.plugins.sglang.mono_kernels.glm53.draft import DraftMonoRunner
 from aklr.plugins.sglang.mono_kernels.glm53.layers.reference import INDEX_PAGE, cached_keys
-from aklr.plugins.sglang.mono_kernels.glm53.spec import Built
+from aklr.plugins.sglang.mono_kernels.glm53.spec import MonoRunner
 
 COMPARED_STEPS = 10  # the steps compared of each number of rows: a step logs a line a layer
 COLUMNS = ("out dB (worst)", "KV dB (worst)", "index dB (worst)", "top-k same")
@@ -94,8 +94,8 @@ def compare_layer(
 # ---- The target model's steps ----
 
 
-class Checked(Built):
-    """Built, but a step's embedding and layers are sglang's own, each followed by AKLR's kernel of it on
+class CheckedMonoRunner(MonoRunner):
+    """MonoRunner, but a step's embedding and layers are sglang's own, each followed by AKLR's kernel of it on
     the same inputs where there is one, for the first COMPARED_STEPS steps of each number of rows; rank 0 logs
     a
     step's comparisons. What a kernel wrote into sglang's caches is put back as sglang's layer left it.
@@ -216,11 +216,12 @@ class Checked(Built):
 # ---- The draft model's steps ----
 
 
-class CheckedDraft(BuiltDraft):
-    """BuiltDraft, but the input of a step's layer, the layer and the logits are sglang's own, each followed
-    by AKLR's kernel of it on the same inputs where there is one, for the first COMPARED_STEPS steps of each
-    mode and number of rows; rank 0 logs a step's comparisons. The layer's line is named by the kind of
-    layer it is in the step. What a kernel wrote into sglang's caches is put back as sglang's layer left it.
+class CheckedDraftMonoRunner(DraftMonoRunner):
+    """DraftMonoRunner, but the input of a step's layer, the layer and the logits are sglang's own, each
+    followed by AKLR's kernel of it on the same inputs where there is one, for the first COMPARED_STEPS steps
+    of each mode and number of rows; rank 0 logs a step's comparisons. The layer's line is named by the kind
+    of layer it is in the step. What a kernel wrote into sglang's caches is put back as sglang's layer left
+    it.
     """
 
     def __init__(self, model: Any, rows: tuple[int, ...]) -> None:

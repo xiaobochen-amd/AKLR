@@ -94,11 +94,11 @@ python -m aklr evaluate \
 1. `target` 必须是 `sglang.kernels.ops` 下的函数，函数名不以下划线开头。否则 import 这个 `operator.py` 就报错。
 2. Operator 的输入必须和函数的参数一致：名字、顺序、默认值。
 3. 同一个 SGLang 版本下，一个函数只能由一个 Operator 接管。
-4. 违反第 2、3 条时，安装钩子的函数（`install()`）报错，一个函数都不接管。SGLang 照常启动，只在启动日志里记下这个错误。
+4. 违反第 2、3 条时，安装钩子的函数（`register()`）报错，一个函数都不接管。SGLang 照常启动，只在启动日志里记下这个错误。
 5. 只有 `version` 和 Operator 的 `requires` 都和装的 SGLang 相符时才接管。否则运行 SGLang 原来的函数。
 6. `sgl_kernel_hook` 只做声明，不改 Operator。
 
 ## 4 工作方式
 
-1. SGLang 启动时，`kernels.install()` 找出这个目录下所有 Operator 声明的函数，通过 SGLang 的 `HookRegistry` 把它们包起来。
+1. SGLang 启动时，`kernels.register()` 找出这个目录下所有 Operator 声明的函数，通过 SGLang 的 `HookRegistry` 把它们包起来。
 2. 之后 SGLang 每次调用这些函数，AKLR 先按这次调用的输入找合格的 kernel。找到就运行它，找不到就运行 SGLang 原来的函数。

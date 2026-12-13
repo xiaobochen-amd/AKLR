@@ -9,7 +9,7 @@ from pathlib import Path
 
 import torch
 
-from aklr.core.kernel import Kernel, Result, Results, TaskResult
+from aklr.core.kernel import Kernel, KernelResults, TaskResult, WorkloadResult
 from aklr.core.kernel.result import REQUIRED_TASKS
 from aklr.core.operator import Operator
 from aklr.core.platform.device import arch
@@ -55,7 +55,7 @@ def results_file(operator: type[Operator], kernel_id: str, kernel: dict, speedup
         TaskResult(task="performance", passed=None, metrics={"kernel_ms": 1.0, "baseline_ms": speedup})
         for speedup in speedups
     ]
-    return Results(
+    return KernelResults(
         kernel=kernel_id,
         arch=read.arch,
         machine="any",
@@ -63,7 +63,7 @@ def results_file(operator: type[Operator], kernel_id: str, kernel: dict, speedup
         repeats=1,
         hashes={"kernel": read.code_hash(), "traces": {}},
         results=tuple(
-            Result(workload=workload, tasks=(*passed, performance))
+            WorkloadResult(workload=workload, tasks=(*passed, performance))
             for workload, performance in zip(read.workloads, timed, strict=True)
         ),
     ).to_json()

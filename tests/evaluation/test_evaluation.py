@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 import torch
 
-from aklr.core.kernel import Results, qualified
+from aklr.core.kernel import KernelResults, qualified
 from aklr.core.runtime import select
 from aklr.evaluation.report import write_results
 from aklr.evaluation.runner import evaluate, kernel_files
@@ -37,7 +37,7 @@ def test_kernels_go_through_the_tasks_and_the_runtime_uses_the_one_that_qualifie
     for results in evaluated:
         write_results(results, directory / "results" / results.arch)
     written = json.loads((directory / "results" / right.arch / "000000b1.results.json").read_text())
-    assert Results.from_json(operator, written) == right
+    assert KernelResults.from_json(operator, written) == right
     a, b = call(ROWS)
     choice = select(operator, (a, b), {})
     assert choice.kernel.id == "000000b1"

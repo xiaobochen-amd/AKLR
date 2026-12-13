@@ -15,7 +15,7 @@ sglang's own, and the logits by AKLR's kernel of the output layer. A step taken 
 own entry, layer or output layer: where a kernel is missing or cannot run, the server stops with an error
 that tells why, most when it starts. With the check switch on (AKLR_PLUGIN_SGLANG_MONO_CHECK=1)
 the steps are run
-by check.py's CheckedDraft instead.
+by check.py's CheckedDraftMonoRunner instead.
 """
 
 import functools
@@ -56,11 +56,11 @@ from aklr.plugins.sglang.mono_kernels.glm53.spec import (
 # ---- A step ----
 
 
-class BuiltDraft:
+class DraftMonoRunner:
     """What runs the draft model's steps: DeepseekV3ForCausalLMNextN.forward and the
     DeepseekModelNextN.forward it calls, as sglang 1.0.0 has them (a test tells when they change), without
     the branches no step taken here runs:
-    - an idle step, a step of multimodal embeddings: not taken (_takes_step);
+    - an idle step, a step of multimodal embeddings: not taken (_supports_step);
     - an NPU's rotation of the hidden states, a ReplicatedLinear eh_proj (a quark checkpoint's): sglang
       refuses to start with either (model_disable_reasons).
 
@@ -152,7 +152,7 @@ class BuiltDraft:
     def _head_call(self, hidden_states: torch.Tensor) -> dict[str, Any]:
         return {"hidden_states": hidden_states, "lm_head_weight": self._model.lm_head.weight}
 
-    def _takes_step(self, forward_batch: Any) -> bool:
+    def _supports_step(self, forward_batch: Any) -> bool:
         """Whether a step is run here: by what is the same at every step of its CUDA graph."""
         mode, rows = forward_batch.forward_mode, forward_batch.input_ids.shape[0]
         if not 1 <= rows <= self._max_rows or forward_batch.mm_input_embeds is not None:
@@ -171,7 +171,7 @@ class BuiltDraft:
         pp_proxy_tensors: Any = None,
     ) -> Any:
         """In place of the model's forward, whose parameters these are."""
-        if not self._takes_step(forward_batch):
+        if not self._supports_step(forward_batch):
             return self._sglang_forward(input_ids, positions, forward_batch, pp_proxy_tensors)
         assert pp_proxy_tensors is None
         step = (forward_batch.forward_mode.name, input_ids.shape[0])
@@ -247,13 +247,14 @@ class BuiltDraft:
 # ---- What sglang reads when a server starts ----
 
 
-def _build(model: Any, hf_config: Any, context: BuildContext) -> BuiltDraft:
+def _build(model: Any, hf_config: Any, context: BuildContext) -> DraftMonoRunner:
     # every number of rows a draft step may have, not sglang's of the target's verify steps (context.widths)
     if is_checking():
-        from aklr.plugins.sglang.mono_kernels.glm53.check import CheckedDraft  # it imports this module
+        # here, not above: check.py imports this module
+        from aklr.plugins.sglang.mono_kernels.glm53.check import CheckedDraftMonoRunner
 
-        return CheckedDraft(model, SERVED_ROWS)
-    return BuiltDraft(model, SERVED_ROWS)
+        return CheckedDraftMonoRunner(model, SERVED_ROWS)
+    return DraftMonoRunner(model, SERVED_ROWS)
 
 
 def model_disable_reasons(model: Any, hf_config: Any, copies: dict) -> list[str]:

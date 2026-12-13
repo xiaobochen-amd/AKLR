@@ -9,7 +9,7 @@ output layer; sglang's logits processor makes the step's output of them. A step 
 sglang's own embedding, layers or output layer: where a kernel is missing or cannot run, the server
 stops with an error that tells why, most when it starts. With the check switch on
 (AKLR_PLUGIN_SGLANG_MONO_CHECK=1) the
-steps are run by check.py's Checked instead.
+steps are run by check.py's CheckedMonoRunner instead.
 """
 
 from typing import Any, cast
@@ -224,7 +224,7 @@ def layer_call(
 # ---- A step ----
 
 
-class Built:
+class MonoRunner:
     """What sglang runs a step it routes here with: the step of DeepseekV2ForCausalLM.forward and of the
     DeepseekV2Model.forward it calls, as sglang 1.0.0 has them (a test tells when they change), without
     the branches no server of this spec takes:
@@ -388,12 +388,12 @@ class Built:
 # ---- What sglang reads when a server starts ----
 
 
-def _build(model: Any, hf_config: Any, context: BuildContext) -> Built:
+def _build(model: Any, hf_config: Any, context: BuildContext) -> MonoRunner:
     if is_checking():
-        from aklr.plugins.sglang.mono_kernels.glm53.check import Checked  # it imports this module
+        from aklr.plugins.sglang.mono_kernels.glm53.check import CheckedMonoRunner  # it imports this module
 
-        return Checked(model, context.widths)
-    return Built(model, context.widths)
+        return CheckedMonoRunner(model, context.widths)
+    return MonoRunner(model, context.widths)
 
 
 def config_disable_reasons(cfg: Any, hf_config: Any) -> list[str]:

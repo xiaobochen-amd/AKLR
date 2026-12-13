@@ -58,7 +58,7 @@ def test_vllm_builds_aklrs_class_where_it_builds_silu_and_mul(vllms, silu_operat
     from aklr.plugins.vllm.custom_ops.silu_and_mul.custom_op import AklrSiluAndMul
 
     assert type(vllms) is SiluAndMul
-    custom_ops.install()
+    custom_ops.register()
     built = SiluAndMul()
     assert type(built) is AklrSiluAndMul
     assert AklrSiluAndMul.name == SiluAndMul.name == "silu_and_mul"  # what vLLM's custom_ops setting names
@@ -66,14 +66,14 @@ def test_vllm_builds_aklrs_class_where_it_builds_silu_and_mul(vllms, silu_operat
         "aklr.plugins.vllm.custom_ops.silu_and_mul.custom_op.AklrSiluAndMul serves"
         " vllm.model_executor.layers.activation.SiluAndMul"
     ]
-    custom_ops.install()  # again: nothing changes
+    custom_ops.register()  # again: nothing changes
     assert type(SiluAndMul()) is AklrSiluAndMul
 
 
 def test_without_a_kernel_the_result_is_vllms_bit_for_bit(vllms, silu_operator):
     from vllm.model_executor.layers.activation import SiluAndMul
 
-    custom_ops.install()
+    custom_ops.register()
     ours = SiluAndMul()
     for x in (x_of(1), x_of(4), x_of(33), torch.randn(2, 3, 8, device="cuda").to(torch.bfloat16)):
         assert torch.equal(ours(x), vllms(x))
@@ -83,7 +83,7 @@ def test_a_call_with_a_qualified_kernel_runs_it_and_another_runs_vllms(vllms, si
     from vllm.model_executor.layers.activation import SiluAndMul
 
     add_sevens(silu_operator, 4)
-    custom_ops.install()
+    custom_ops.register()
     ours = SiluAndMul()
     assert torch.equal(ours(x_of(4)), sevens(4))
     x = x_of(5)
@@ -98,7 +98,7 @@ def test_switched_off_vllm_builds_its_own(vllm_config, silu_operator, monkeypatc
     from vllm.model_executor.layers.activation import SiluAndMul
 
     monkeypatch.setenv(off, "0")
-    custom_ops.install()
+    custom_ops.register()
     assert not op_registry_oot
     assert type(SiluAndMul()) is SiluAndMul
 
@@ -112,7 +112,7 @@ def test_compiled_code_runs_the_kernel_and_each_object_falls_back_to_its_own_for
     from vllm.model_executor.layers.activation import SiluAndMul
 
     add_sevens(silu_operator, 4)
-    custom_ops.install()
+    custom_ops.register()
     first, second = SiluAndMul(), SiluAndMul()
     first._forward_method = lambda x: x[:, :4] + 1
     second._forward_method = lambda x: x[:, :4] + 2
@@ -145,7 +145,7 @@ def test_vllms_custom_ops_setting_still_names_the_class(silu_operator):
     try:
         with set_current_vllm_config(config):
             vllms = SiluAndMul()
-            custom_ops.install()
+            custom_ops.register()
             ours = SiluAndMul()
             assert type(ours) is not type(vllms)
             assert ours.enabled() and vllms.enabled()

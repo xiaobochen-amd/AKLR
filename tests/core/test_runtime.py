@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
-"""select and api: which kernel a call is given, of those in the operator's directory."""
+"""select and dispatcher: which kernel a call is given, of those in the operator's directory."""
 
 import inspect
 import json
@@ -12,7 +12,7 @@ import torch
 
 from aklr.core.kernel.result import REQUIRED_TASKS
 from aklr.core.operator import Operator
-from aklr.core.runtime import api, select
+from aklr.core.runtime import dispatcher, select
 from tests.fake_op.kernels import add, call, kernel_file, results_file, workload, write
 
 
@@ -183,7 +183,7 @@ def test_no_kernel_while_torch_compile_traces(operator):
 
 def test_api_runs_the_kernel_picked_and_the_fallback_where_none_is(operator):
     add(operator, "000000a1", [workload(4)], speedups=[2.0])
-    function = api(operator, fallback=lambda a, b, negate=False: torch.zeros_like(a))
+    function = dispatcher(operator, fallback=lambda a, b, negate=False: torch.zeros_like(a))
     a, b = call(4)
     assert torch.equal(function(a, b), a + b)
     assert torch.equal(function(*call(5)), torch.zeros(5, 8, device="cuda"))
@@ -194,8 +194,8 @@ def test_api_runs_the_kernel_picked_and_the_fallback_where_none_is(operator):
 
 def test_two_apis_of_an_operator_each_fall_back_to_their_own_in_compiled_code(operator):
     add(operator, "000000a1", [workload(4)], speedups=[2.0])
-    first = api(operator, fallback=lambda a, b, negate=False: torch.full_like(a, 1.0))
-    second = api(operator, fallback=lambda a, b, negate=False: torch.full_like(a, 10.0))
+    first = dispatcher(operator, fallback=lambda a, b, negate=False: torch.full_like(a, 1.0))
+    second = dispatcher(operator, fallback=lambda a, b, negate=False: torch.full_like(a, 10.0))
     compiled = torch.compile(lambda a, b: first(a, b) + second(a, b), fullgraph=True)
     a, b = call(5)  # no kernel: each runs its own fallback
     assert torch.equal(compiled(a, b), torch.full_like(a, 11.0))

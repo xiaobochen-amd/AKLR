@@ -21,7 +21,7 @@ from aklr.evaluation.processes import run_group  # noqa: E402 - after the skip
 from aklr.plugins.sglang import mono_kernels  # noqa: E402 - after the skip
 from aklr.plugins.sglang.mono_kernels.glm53 import draft as glm53_draft  # noqa: E402 - after the skip
 from aklr.plugins.sglang.mono_kernels.glm53 import spec as glm53  # noqa: E402 - after the skip
-from aklr.plugins.sglang.mono_kernels.glm53.spec import SPEC, Built  # noqa: E402 - after the skip
+from aklr.plugins.sglang.mono_kernels.glm53.spec import SPEC, MonoRunner  # noqa: E402 - after the skip
 from tests.fake_op import kernels as fake  # noqa: E402 - after the skip
 
 needs_gpus = pytest.mark.skipif(torch.cuda.device_count() < 2, reason="needs 2 GPUs")
@@ -333,14 +333,14 @@ def found(config=GLM53):
 
 
 def test_the_models_declared_are_registered_with_sglang():
-    mono_kernels.install()
+    mono_kernels.register()
     assert found() is SPEC
     assert found(GLM53_DRAFT) is glm53_draft.SPEC  # a draft model's spec is in another module than spec.py
 
 
 def test_nothing_is_registered_with_the_plugin_switched_off(monkeypatch):
     monkeypatch.setenv("AKLR_PLUGIN_SGLANG", "0")
-    mono_kernels.install()
+    mono_kernels.register()
     assert found() is None
 
 
@@ -350,7 +350,7 @@ def test_a_model_declared_for_another_sglang_is_not_registered(monkeypatch):
         for model in mono_kernels.declared_models()
     ]
     monkeypatch.setattr(mono_kernels, "declared_models", lambda: others)
-    mono_kernels.install()
+    mono_kernels.register()
     assert found() is None and found(GLM53_DRAFT) is None
 
 
@@ -358,7 +358,7 @@ def test_a_model_declared_for_another_sglang_is_not_registered(monkeypatch):
 def test_a_model_another_plugin_serves_too_is_refused_when_its_server_starts(model):
     spec = importlib.import_module(f"{model.package}.{model.spec}").SPEC
     config = SimpleNamespace(architectures=[model.architecture], model_type=model.model_type)
-    mono_kernels.install()
+    mono_kernels.register()
     arguments = SimpleNamespace(speculative_algorithm="EAGLE", expert_distribution_recorder_mode=None)
     assert spec.config_disable_reasons(arguments, config) == []
     sglang_spec.register(backend="amd", architecture=model.architecture, path="other.spec:SPEC")
@@ -455,7 +455,7 @@ def test_with_the_check_switch_on_a_step_is_sglangs_own_and_each_kernel_there_is
     assert of_ranks[0] == of_ranks[1]
     hidden_states, built, logged, as_sglangs, of_layers = of_ranks[0]
     assert hidden_states == 2 * (1 + 1 + 2 + 3 + 4 + 5 + 6)  # the norm of sglang's own layers' stream
-    assert built == "Checked"
+    assert built == "CheckedMonoRunner"
     assert as_sglangs == [True] * 6  # what the kernels wrote into the caches is taken back
     assert of_layers == [(None, 1), (None, 2), ([0, 1], 3), (None, 4), ([0, 1], 5), ([0, 1], None)]
     start, *of_steps = logged
@@ -500,14 +500,14 @@ def test_the_layers_of_the_test_are_called_as_sglangs():
     assert list(inspect.signature(Layer.__call__).parameters) == list(own)
 
 
-# sglang's functions that Built of glm53/spec.py and BuiltDraft of glm53/draft.py are written after, each
-# with the first 16 hex digits of the SHA-256 of its source in sglang 1.0.0
+# sglang's functions that MonoRunner of glm53/spec.py and DraftMonoRunner of glm53/draft.py are written after,
+# each with the first 16 hex digits of the SHA-256 of its source in sglang 1.0.0
 WRITTEN_AFTER = {
     # the model's, which is DeepseekV2ForCausalLM's
     "models.glm4_moe.GlmMoeDsaForCausalLM.forward": "16c0dd74510cb20d",
     "models.deepseek_v2.DeepseekV2Model.forward": "e02cee2a6665035c",
     # the logits processor's: forward calls _get_logits once in a verify step, on the hidden states it was
-    # given, and Built puts its own in _get_logits' place
+    # given, and MonoRunner puts its own in _get_logits' place
     "layers.logits_processor.LogitsProcessor.forward": "2ab5e51ec3b83e0a",
     "layers.logits_processor.LogitsProcessor._get_logits": "1928fbbb011d8260",
     # the draft model's, which is DeepseekV3ForCausalLMNextN's
@@ -523,9 +523,9 @@ def test_the_forward_glm53s_step_is_written_after_is_as_it_was(function):
         getattr(getattr(importlib.import_module(f"sglang.srt.{package}.{module}"), name), method)
     )
     assert hashlib.sha256(source.encode()).hexdigest()[:16] == WRITTEN_AFTER[function], (
-        f"sglang's {name}.{method} has changed, be it a comment. Read what changed, change Built of"
-        " glm53/spec.py where a verify step is affected, or BuiltDraft of glm53/draft.py where a draft step"
-        " is, then put the new digest here."
+        f"sglang's {name}.{method} has changed, be it a comment. Read what changed, change MonoRunner of"
+        " glm53/spec.py where a verify step is affected, or DraftMonoRunner of glm53/draft.py where a draft"
+        " step is, then put the new digest here."
     )
 
 
@@ -533,14 +533,14 @@ def test_what_glm53s_runs_a_step_with_takes_what_the_models_forward_takes():
     from sglang.srt.models.glm4_moe import GlmMoeDsaForCausalLM
 
     own = list(inspect.signature(GlmMoeDsaForCausalLM.forward).parameters)
-    assert list(inspect.signature(Built.forward).parameters) == ["self", "plan", *own[1:]]
+    assert list(inspect.signature(MonoRunner.forward).parameters) == ["self", "plan", *own[1:]]
 
 
 def test_what_glm53s_draft_model_is_run_with_takes_what_its_forward_takes():
     from sglang.srt.models.glm4_moe import GlmMoeDsaForCausalLMNextN
 
     own = list(inspect.signature(GlmMoeDsaForCausalLMNextN.forward).parameters)
-    assert list(inspect.signature(glm53_draft.BuiltDraft._route).parameters) == own
+    assert list(inspect.signature(glm53_draft.DraftMonoRunner._route).parameters) == own
     assert GlmMoeDsaForCausalLMNextN.forward.__qualname__ == "DeepseekV3ForCausalLMNextN.forward"
 
 
@@ -718,7 +718,7 @@ def test_a_draft_step_runs_the_kernels_of_its_layers_input_its_layer_and_its_log
     monkeypatch, mode, rows, carried
 ):
     model, built, logged, calls = draft_of_the_test(monkeypatch)
-    assert type(built).__name__ == "BuiltDraft"
+    assert type(built).__name__ == "DraftMonoRunner"
     # sglang shares the target's table and LM head with the draft model after its spec is built
     table, head = torch.zeros(32, 8), torch.zeros(4, 8)
     model.model.embed_tokens.weight, model.lm_head.weight = table, head
@@ -811,7 +811,7 @@ def test_with_the_check_switch_on_a_draft_step_is_sglangs_own_and_each_kernel_is
     monkeypatch,
 ):
     model, built, logged, _ = draft_of_the_test(monkeypatch, check=True)
-    assert type(built).__name__ == "CheckedDraft"
+    assert type(built).__name__ == "CheckedDraftMonoRunner"
     for _ in range(3):  # the third is past COMPARED_STEPS: not compared
         hidden_states, logits = model.forward(*draft_step("DECODE", 4, carried=CARRIED[:4]))
     # sglang's own entry gives ones, the layer + 1, the norm * 2; its own logits

@@ -13,8 +13,8 @@ from aiter import plugin
 
 from aklr.core import runtime
 from aklr.core.operator import Operator
-from aklr.core.platform.env import switched_on
-from aklr.core.platform.versions import unmet
+from aklr.core.platform.env import env_flag
+from aklr.core.platform.versions import unsatisfied_requirements
 from aklr.plugins import all_operators
 
 
@@ -29,10 +29,10 @@ class Provider:
     api_versions = {plugin.API_VERSION}
 
     def __init__(self) -> None:
-        on = switched_on("AKLR_PLUGIN") and switched_on("AKLR_PLUGIN_AITER")
+        on = env_flag("AKLR_PLUGIN") and env_flag("AKLR_PLUGIN_AITER")
         self.operators: dict[tuple[str, int], type[Operator]] = {}
         for operator in all_operators().values() if on else ():
-            if not operator.name.startswith("aiter.") or unmet(operator.requires):
+            if not operator.name.startswith("aiter.") or unsatisfied_requirements(operator.requires):
                 continue
             function, version = _function_and_version(operator.name)
             _check(operator, function)

@@ -10,8 +10,8 @@ vllm_custom_op above the class. This module gathers the declarations and has oot
 from collections.abc import Callable
 from typing import TypeVar
 
-from aklr.core.platform.env import switched_on
-from aklr.plugins.vllm.oot import OotClass, install_declared
+from aklr.core.platform.env import env_flag
+from aklr.plugins.vllm.oot import OotClass, register_declared
 
 T = TypeVar("T", bound=type)
 _declared: list[OotClass] = []
@@ -29,14 +29,14 @@ def vllm_custom_op(*, target: str, version: str) -> Callable[[T], T]:
     return declare
 
 
-def install() -> None:
+def register() -> None:
     """Has vLLM create the subclass declared in each directory here wherever it creates the class the
     subclass names (CustomOp.register_oot): a call of its forward runs the kernel AKLR picks for it, and
     vLLM's own forward where AKLR has none. A CustomOp's own forward takes any arguments, so the
     subclass's is checked against vLLM's forward_native. Nothing with AKLR_PLUGIN or AKLR_PLUGIN_VLLM at 0.
     """
-    if not (switched_on("AKLR_PLUGIN") and switched_on("AKLR_PLUGIN_VLLM")):
+    if not (env_flag("AKLR_PLUGIN") and env_flag("AKLR_PLUGIN_VLLM")):
         return
     from vllm.model_executor.custom_op import CustomOp  # on use: AKLR also loads without vLLM
 
-    install_declared(__name__, "custom_op", _declared, CustomOp, "forward_native")
+    register_declared(__name__, "custom_op", _declared, CustomOp, "forward_native")

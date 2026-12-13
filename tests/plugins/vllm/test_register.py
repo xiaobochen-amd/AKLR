@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
-"""The vLLM plugin as vLLM loads it: register(), the entry point, installs the three ways. Run where vLLM is
+"""The vLLM plugin as vLLM loads it: register(), the entry point, registers the three ways. Run where vLLM is
 installed.
 """
 
@@ -33,7 +33,7 @@ def test_vllm_finds_register_among_its_plugins():
     assert entry.load() is plugin.register
 
 
-def test_register_installs_the_three_ways_each_with_a_line_in_the_log(without_aiter, logged):
+def test_register_registers_the_three_ways_each_with_a_line_in_the_log(without_aiter, logged):
     from vllm import ModelRegistry
     from vllm.model_executor.custom_op import op_registry_oot
 

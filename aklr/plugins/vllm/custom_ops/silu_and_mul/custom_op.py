@@ -6,7 +6,7 @@ from typing import Any
 import torch
 from vllm.model_executor.layers.activation import SiluAndMul
 
-from aklr.core.runtime import api
+from aklr.core.runtime import dispatcher
 from aklr.plugins.vllm.custom_ops import vllm_custom_op
 from aklr.plugins.vllm.custom_ops.silu_and_mul import operator
 
@@ -17,7 +17,7 @@ class AklrSiluAndMul(SiluAndMul):  # type: ignore[misc]  # vLLM's class, not ins
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
-        self._aklr = api(operator.SiluAndMul, fallback=lambda x: SiluAndMul.forward(self, x))
+        self._dispatch = dispatcher(operator.SiluAndMul, fallback=lambda x: SiluAndMul.forward(self, x))
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self._aklr(x)
+        return self._dispatch(x)

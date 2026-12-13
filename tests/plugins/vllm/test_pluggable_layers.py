@@ -74,7 +74,7 @@ def test_vllm_builds_aklrs_class_where_it_builds_gate_linear(one_gpu, gate_opera
     from aklr.plugins.vllm.pluggable_layers.gate_linear.pluggable_layer import AklrGateLinear
 
     assert type(gate()) is GateLinear
-    pluggable_layers.install()
+    pluggable_layers.register()
     built = gate()
     assert type(built) is AklrGateLinear
     assert [name for name, _ in built.named_parameters()] == ["weight"]  # as vLLM's: nothing added
@@ -82,7 +82,7 @@ def test_vllm_builds_aklrs_class_where_it_builds_gate_linear(one_gpu, gate_opera
         "aklr.plugins.vllm.pluggable_layers.gate_linear.pluggable_layer.AklrGateLinear serves"
         " vllm.model_executor.layers.fused_moe.router.gate_linear.GateLinear"
     ]
-    pluggable_layers.install()  # again: nothing changes
+    pluggable_layers.register()  # again: nothing changes
     assert type(gate()) is AklrGateLinear
 
 
@@ -100,7 +100,7 @@ def test_vllm_builds_aklrs_class_where_it_builds_gate_linear(one_gpu, gate_opera
 )
 def test_without_a_kernel_the_result_is_vllms_bit_for_bit(one_gpu, gate_operator, settings):
     vllms = gate(**settings)
-    pluggable_layers.install()
+    pluggable_layers.register()
     ours = gate(**settings)
     assert type(ours) is not type(vllms)
     for m in (1, 4, 33):
@@ -115,7 +115,7 @@ def test_without_a_kernel_the_result_is_vllms_bit_for_bit(one_gpu, gate_operator
 def test_a_call_with_a_qualified_kernel_runs_it_and_another_runs_vllms(one_gpu, gate_operator):
     vllms = gate()
     add_sevens(gate_operator, 4)
-    pluggable_layers.install()
+    pluggable_layers.register()
     ours = gate()
     output, bias = ours(x_of(4))
     assert torch.equal(output, sevens(4)) and bias is None
@@ -131,7 +131,7 @@ def test_a_gate_the_operator_does_not_take_runs_vllms_whatever_kernel_there_is(
 ):
     vllms = gate(**settings)
     add_sevens(gate_operator, 4)
-    pluggable_layers.install()
+    pluggable_layers.register()
     ours = gate(**settings)
     x = x_of(4)
     theirs, mine = vllms(x), ours(x)
@@ -146,7 +146,7 @@ def test_switched_off_vllm_builds_its_own(one_gpu, gate_operator, monkeypatch, o
     from vllm.model_executor.layers.fused_moe.router.gate_linear import GateLinear
 
     monkeypatch.setenv(off, "0")
-    pluggable_layers.install()
+    pluggable_layers.register()
     assert not op_registry_oot
     assert type(gate()) is GateLinear
 
@@ -158,7 +158,7 @@ def test_in_compiled_code_each_layer_falls_back_to_its_own_forward(one_gpu, gate
     """
     their_first, their_second = gate(seed=1), gate(seed=2)
     add_sevens(gate_operator, 4)
-    pluggable_layers.install()
+    pluggable_layers.register()
     first, second = gate(seed=1), gate(seed=2)
 
     @torch.compile(fullgraph=True)

@@ -20,7 +20,7 @@ PLUGIN = Path(custom_ops.__file__).parents[1]  # aklr/plugins/vllm
 
 @pytest.fixture(autouse=True)
 def vllm_as_it_was():
-    """After the test vLLM's registries hold what they held before it: what a test installs is gone. So is
+    """After the test vLLM's registries hold what they held before it: what a test registers is gone. So is
     what a test declares; what the plugin's own directories declare stays, as they are imported once.
     """
     from vllm import ModelRegistry
@@ -77,7 +77,7 @@ def one_gpu(vllm_config, tmp_path):
 
 @pytest.fixture
 def logged(monkeypatch):
-    """The lines the plugin logs while it installs, as text."""
+    """The lines the plugin logs while it registers, as text."""
     lines: list[str] = []
     log = SimpleNamespace(info=lambda text, *values: lines.append(text % values))
     monkeypatch.setattr(oot, "logger", log)

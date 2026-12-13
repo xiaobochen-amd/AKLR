@@ -6,7 +6,7 @@
 import pytest
 import torch
 
-from aklr.core.kernel import Kernel, Results, build, qualified, speedup
+from aklr.core.kernel import Kernel, KernelResults, build, qualified, speedup
 from tests.fake_op.kernels import SOURCE, call, kernel_file, results_file, workload
 
 
@@ -50,7 +50,7 @@ def test_the_code_hash_is_of_the_code_and_not_of_the_workloads(operator):
 
 def test_a_results_file_is_read_and_written_back(operator):
     data = results_file(operator, "000000a1", kernel_file([workload(4), workload(5)]), speedups=[2.0, 1.0])
-    assert Results.from_json(operator, data).to_json() == data
+    assert KernelResults.from_json(operator, data).to_json() == data
 
 
 def test_a_result_qualifies_where_every_task_that_must_pass_did_and_it_is_1_05_times_as_fast(operator):
@@ -59,7 +59,7 @@ def test_a_result_qualifies_where_every_task_that_must_pass_did_and_it_is_1_05_t
     )
     data["results"][2]["tasks"][0]["passed"] = False  # a task that must pass failed
     del data["results"][3]["tasks"][-1]  # not timed
-    results = Results.from_json(operator, data).results
+    results = KernelResults.from_json(operator, data).results
     assert [qualified(result) for result in results] == [True, False, False, False]
     assert [speedup(result) for result in results] == [1.05, 1.04, 2.0, None]
 
@@ -69,7 +69,7 @@ def test_where_the_baseline_is_wrong_a_result_qualifies_however_fast_the_kernel_
     for index in (0, 1, 2):
         correctness = next(t for t in data["results"][index]["tasks"] if t["task"] == "correctness")
         correctness["baseline_passed"] = index != 0  # the baseline is wrong on the first workload alone
-    results = Results.from_json(operator, data).results
+    results = KernelResults.from_json(operator, data).results
     assert [qualified(result) for result in results] == [True, False, False]
 
 
@@ -79,7 +79,7 @@ def test_a_wrong_baseline_does_not_qualify_a_kernel_that_failed_a_task_or_was_no
         next(t for t in result["tasks"] if t["task"] == "correctness")["baseline_passed"] = False
     data["results"][0]["tasks"][0]["passed"] = False  # a task that must pass failed
     del data["results"][1]["tasks"][-1]  # not timed
-    results = Results.from_json(operator, data).results
+    results = KernelResults.from_json(operator, data).results
     assert [qualified(result) for result in results] == [False, False]
 
 

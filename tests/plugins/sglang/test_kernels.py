@@ -38,16 +38,16 @@ def sglang_sum(monkeypatch):
     return module
 
 
-def install(monkeypatch, *hooks):
+def register(monkeypatch, *hooks):
     """What sglang does at its start with the plugin, these the hooks declared: registered, then applied."""
     monkeypatch.setattr(kernels, "declared_hooks", lambda: list(hooks))
-    kernels.install()
+    kernels.register()
     hook_registry.HookRegistry.apply_hooks()
 
 
 def test_a_call_with_a_kernel_runs_it_and_another_runs_sglangs_function(operator, sglang_sum, monkeypatch):
     add(operator, "000000d1", [workload(4)], speedups=[2.0])
-    install(monkeypatch, SglKernelHook(target=TARGET, operator=operator, version=">=0"))
+    register(monkeypatch, SglKernelHook(target=TARGET, operator=operator, version=">=0"))
     a, b = call(4)
     assert torch.equal(sglang_sum.sum(a, b), a + b)
     a, b = call(5)
@@ -62,7 +62,7 @@ def test_switched_off_or_for_another_version_sglang_runs_its_own(operator, sglan
     elif off != "version":
         monkeypatch.setenv(off, "0")
     version = "==0.0.1" if off == "version" else ">=0"
-    install(monkeypatch, SglKernelHook(target=TARGET, operator=operator, version=version))
+    register(monkeypatch, SglKernelHook(target=TARGET, operator=operator, version=version))
     a, b = call(4)
     assert torch.equal(sglang_sum.sum(a, b), a - b)
 
@@ -79,13 +79,13 @@ def test_switched_off_or_for_another_version_sglang_runs_its_own(operator, sglan
 def test_a_function_that_may_not_be_served_is_refused(operator, sglang_sum, monkeypatch, target, function):
     setattr(sglang_sum, target.rpartition(".")[2], function)
     with pytest.raises(ValueError):
-        install(monkeypatch, SglKernelHook(target=target, operator=operator, version=">=0"))
+        register(monkeypatch, SglKernelHook(target=target, operator=operator, version=">=0"))
 
 
 def test_a_function_two_hooks_name_is_refused(operator, sglang_sum, monkeypatch):
     hook = SglKernelHook(target=TARGET, operator=operator, version=">=0")
     with pytest.raises(ValueError):
-        install(monkeypatch, hook, hook)
+        register(monkeypatch, hook, hook)
 
 
 def test_the_decorator_declares_the_operator_and_leaves_it_as_it_is(operator, monkeypatch):
@@ -104,4 +104,4 @@ def test_the_decorator_declares_the_operator_and_leaves_it_as_it_is(operator, mo
 
 def test_every_function_the_plugin_serves_here_may_be_served():
     assert kernels.declared_hooks()
-    kernels.install()  # the hooks as declared: raises for a function its operator is not
+    kernels.register()  # the hooks as declared: raises for a function its operator is not

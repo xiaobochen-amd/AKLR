@@ -11,11 +11,11 @@ from pathlib import Path
 from types import ModuleType
 
 import aklr.plugins
-from aklr.core.kernel import Kernel, Result, Results, TaskResult
+from aklr.core.kernel import Kernel, KernelResults, TaskResult, WorkloadResult
 from aklr.core.logger import logger
 from aklr.core.operator import Operator
 from aklr.core.platform.device import arch, machine
-from aklr.core.platform.versions import unmet
+from aklr.core.platform.versions import unsatisfied_requirements
 from aklr.evaluation.tasks.base import Task, devices_needed
 
 
@@ -31,7 +31,7 @@ def kernel_files(given: list[Path] | None, device_arch: str | None) -> list[Path
 
 def evaluate(
     paths: list[Path], tasks: list[Task], devices: list[int], seed: int, repeats: int
-) -> list[Results]:
+) -> list[KernelResults]:
     """Each kernel's results, the kernels in the files at paths that can be tested here put through tasks.
     repeats seeds are drawn from seed, each making a group of inputs or more per workload. Where no task
     needs a GPU, as static_check alone, devices may be empty, and every kernel is checked.
@@ -54,7 +54,7 @@ def evaluate(
     seeds = [draw.randrange(2**63) for _ in range(repeats)]
     task_results = _run(tasks, kernels, operators, devices, seeds)
     return [
-        Results(
+        KernelResults(
             kernel=kernel.id,
             arch=kernel.arch,  # the device's too: a kernel for another arch is not tested on it
             machine=machine(devices[0]) if on_gpu else "",
@@ -62,7 +62,7 @@ def evaluate(
             repeats=repeats,
             hashes={"kernel": kernel.code_hash(), "traces": traces[kernel.id]},
             results=tuple(
-                Result(workload=workload, tasks=tuple(workload_results))
+                WorkloadResult(workload=workload, tasks=tuple(workload_results))
                 for workload, workload_results in zip(kernel.workloads, task_results[kernel.id], strict=True)
             ),
         )
@@ -79,7 +79,9 @@ def _testable_kernels(
     device_arch = arch(device)
     testable = []
     for kernel in kernels:
-        reasons = unmet(operators[kernel.id].requires) + unmet(kernel.requires)
+        reasons = unsatisfied_requirements(operators[kernel.id].requires) + unsatisfied_requirements(
+            kernel.requires
+        )
         if kernel.arch != device_arch:
             reasons.append(f"it is for {kernel.arch}, the device is {device_arch}")
         if reasons:

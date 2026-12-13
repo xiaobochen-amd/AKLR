@@ -10,10 +10,10 @@ from aklr.plugins.vllm import custom_ops, models, pluggable_layers
 
 
 def register() -> None:
-    """Has the aiter functions vLLM calls served by AKLR, and installs what custom_ops/, pluggable_layers/
+    """Has the aiter functions vLLM calls served by AKLR, and registers what custom_ops/, pluggable_layers/
     and models/ declare. AKLR_PLUGIN_VLLM at 0 leaves those three out, and aiter's functions served.
     """
     enable_aiter_provider("aklr vLLM plugin")
-    custom_ops.install()
-    pluggable_layers.install()
-    models.install()
+    custom_ops.register()
+    pluggable_layers.register()
+    models.register()

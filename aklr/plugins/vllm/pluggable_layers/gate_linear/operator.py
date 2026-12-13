@@ -70,6 +70,6 @@ class GateLinear(Operator):
     initializer = GateLinearInitializer
 
     @classmethod
-    def accepts(cls, call: dict[str, Any]) -> bool:
+    def supports(cls, call: dict[str, Any]) -> bool:
         """As Operator's, and the layer has no bias."""
-        return super().accepts(call) and call["bias"] is None
+        return super().supports(call) and call["bias"] is None

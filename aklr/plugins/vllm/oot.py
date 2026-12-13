@@ -16,7 +16,7 @@ import sys
 from dataclasses import dataclass
 
 from aklr.core.logger import logger
-from aklr.core.platform.versions import unmet, version
+from aklr.core.platform.versions import unsatisfied_requirements, version
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -28,14 +28,14 @@ class OotClass:
     version: str  # the vLLM versions the subclass is written for, as a requires has them: "==0.35.0"
 
 
-def install_declared(package: str, file: str, declared: list[OotClass], base: type, method: str) -> None:
+def register_declared(package: str, file: str, declared: list[OotClass], base: type, method: str) -> None:
     """Registers with vLLM the subclasses declared in the directories of package, each in its <file>.py,
     which is imported for it. base is what vLLM's class is to be, CustomOp or PluggableLayer, and method the
     one of vLLM's class that the subclass's forward is to take the parameters of. A subclass for another
     vLLM than the one installed is left out, and so is a file that declares none, as one does whose
     classes are each defined under its vLLM. Raises, and none is registered: a file that does not import,
     a subclass that is not what _original asks, a target two declare, and a target another plugin has a
-    class registered for. Installing again changes nothing.
+    class registered for. Registering again changes nothing.
     """
     from vllm.model_executor.custom_op import op_registry_oot  # on use: AKLR also loads without vLLM
 
@@ -52,9 +52,9 @@ def install_declared(package: str, file: str, declared: list[OotClass], base: ty
 
     served: dict[str, tuple[type, type]] = {}  # by the target: the subclass, and vLLM's class
     for oot in found:
-        missed = unmet({"vllm": oot.version})
-        if missed:
-            logger.info("%s is not served: %s", _name(oot.cls), "; ".join(missed))
+        unsatisfied = unsatisfied_requirements({"vllm": oot.version})
+        if unsatisfied:
+            logger.info("%s is not served: %s", _name(oot.cls), "; ".join(unsatisfied))
             continue
         if oot.target in served:
             raise ValueError(f"{oot.target} is named by {_name(served[oot.target][0])} and {_name(oot.cls)}")

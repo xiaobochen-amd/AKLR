@@ -79,9 +79,9 @@ class Glm53NextnEntry(DistOperator):
     initializer = Glm53NextnEntryInitializer
 
     @classmethod
-    def accepts(cls, call: dict[str, Any]) -> bool:
+    def supports(cls, call: dict[str, Any]) -> bool:
         """As the definition allows, and eh_proj's input is two rows of d_model side by side."""
-        if not super().accepts(call):
+        if not super().supports(call):
             return False
         sizes = cls.axis_sizes(call)
         return sizes["eh_cols"] == 2 * sizes["d_model"]
