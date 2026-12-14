@@ -12,6 +12,7 @@ from typing import Any
 import torch
 
 ROTATING_BUFFER_MB = 1024  # inputs a timing rotates through, several times MI355X's 256 MB of cache
+MAX_ROTATED_COPIES = 4096  # at the most: small inputs would need very many to fill the buffer
 WARMUP_CALLS = 10
 REPLAYS = 20
 
@@ -35,12 +36,12 @@ class Baseline(ABC):
 
     def profile(self, fn: Callable[..., Any], inputs: dict[str, Any]) -> Performance:
         """One call of fn(**inputs) timed in a CUDA graph, which calls fn once on each of enough copies of
-        inputs to fill ROTATING_BUFFER_MB, so no call finds its inputs in the cache. An operator timed
-        otherwise overrides this.
+        inputs to fill ROTATING_BUFFER_MB, so no call finds its inputs in the cache, MAX_ROTATED_COPIES at
+        the most. An operator timed otherwise overrides this.
         """
         size = sum(v.nbytes for v in inputs.values() if isinstance(v, torch.Tensor))
         # as the inputs are: a tensor's strides too, which a kernel's speed may hang on
-        copies = [copy.deepcopy(inputs) for _ in range(math.ceil(ROTATING_BUFFER_MB * 2**20 / size))]
+        copies = [copy.deepcopy(inputs) for _ in range(_rotated_copies(size))]
         stream = torch.cuda.Stream()
         stream.wait_stream(torch.cuda.current_stream())
         with torch.cuda.stream(stream):
@@ -69,6 +70,11 @@ class Baseline(ABC):
         return {}
 
 
+def _rotated_copies(size: int) -> int:
+    """How many copies of inputs of size bytes a timing rotates through."""
+    return min(math.ceil(ROTATING_BUFFER_MB * 2**20 / size), MAX_ROTATED_COPIES)
+
+
 class DistBaseline(Baseline):
     """What the engine runs for a DistOperator. run is called in each rank's process, every rank at once,
     between setup and teardown, in torch.distributed's group of the ranks. Every rank is given inputs of
@@ -91,7 +97,7 @@ class DistBaseline(Baseline):
         """
         size = sum(v.nbytes for v in inputs.values() if isinstance(v, torch.Tensor))
         # as the inputs are: a tensor's strides too, which a kernel's speed may hang on
-        copies = [copy.deepcopy(inputs) for _ in range(math.ceil(ROTATING_BUFFER_MB * 2**20 / size))]
+        copies = [copy.deepcopy(inputs) for _ in range(_rotated_copies(size))]
         stream = torch.cuda.Stream()
         stream.wait_stream(torch.cuda.current_stream())
         with torch.cuda.stream(stream):

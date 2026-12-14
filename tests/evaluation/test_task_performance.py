@@ -3,6 +3,7 @@
 
 import torch
 
+from aklr.core.operator.baseline import MAX_ROTATED_COPIES, WARMUP_CALLS
 from tests.evaluation.run_task import run_task
 from tests.fake_op.kernels import HEAD, SOURCE
 from tests.fake_op.operator import Sum
@@ -31,3 +32,15 @@ def test_a_timed_call_is_given_its_inputs_as_they_were_made():
 
     Sum.baseline().profile(fn, {"a": apart, "b": torch.randn(ROWS, 8, device="cuda")})
     assert set(seen) == {((16, 1), False, True)}
+
+
+def test_small_inputs_are_timed_on_a_bounded_number_of_copies():
+    """Inputs of 64 bytes fill the rotating buffer with millions of copies: the most allowed are taken."""
+    calls = []
+
+    def fn(a, b):
+        calls.append(a)
+        return a + b
+
+    Sum.baseline().profile(fn, {"a": torch.randn(1, 8, device="cuda"), "b": torch.randn(1, 8, device="cuda")})
+    assert len(calls) == WARMUP_CALLS + MAX_ROTATED_COPIES  # the calls warming up, then the graph's
