@@ -16,6 +16,7 @@ SGLANG_PLUGINS=aklr sglang serve ...
 
 ```
 sglang.triton_sparse_mla_fwd@1 serves sglang.kernels.ops.attention.dsa.triton_sparse_mla.triton_sparse_mla_fwd
+aklr.plugins.sglang.models.glm53.model:GlmMoeDsaForCausalLM serves GlmMoeDsaForCausalLM
 GlmMoeDsaForCausalLM has a mono kernel: aklr.plugins.sglang.mono_kernels.glm53.spec:SPEC
 ```
 
@@ -26,15 +27,16 @@ GlmMoeDsaForCausalLM has a mono kernel: aklr.plugins.sglang.mono_kernels.glm53.s
 | 环境变量 | 作用 | 默认 |
 |---|---|---|
 | `AKLR_PLUGIN` | 设为 0：关闭整个 AKLR | 1 |
-| `AKLR_PLUGIN_SGLANG` | 设为 0：关闭 `kernels/` 和 `mono_kernels/`。aiter 的函数仍由 aiter plugin 接管 | 1 |
+| `AKLR_PLUGIN_SGLANG` | 设为 0：关闭 `kernels/`、`models/` 和 `mono_kernels/`。aiter 的函数仍由 aiter plugin 接管 | 1 |
 | `AKLR_PLUGIN_SGLANG_MONO_CHECK` | 设为 1：打开 `mono_kernels/` 的对照开关，开发时用，见 [mono_kernels/README.md](mono_kernels/README.md) 第 7 节 | 0 |
 | `AKLR_LOG_LEVEL` | 设为 `INFO`：日志里写出接管了什么、没接管的原因 | `WARNING` |
 
-## 2 两种接管方式
+## 2 三种接管方式
 
 | 目录 | 接管什么 | 什么时候生效 | 文档 |
 |---|---|---|---|
 | `kernels/` | SGLang 的一个 kernel 函数（`sglang.kernels.ops` 下的） | 装好就生效 | [kernels/README.md](kernels/README.md) |
+| `models/` | 一个模型的模型类：SGLang 按架构名建模型时，建的是我们的类。模型里的块可以换成我们的 | 装好就生效 | 第 5 节 |
 | `mono_kernels/` | 一个模型的整步推理 | 启动 SGLang 时加 `--enable-amd-monokernel` | [mono_kernels/README.md](mono_kernels/README.md) |
 
 要加新的 kernel，先看它属于哪一种，再看对应的文档。能接什么、接了什么，见 [PLUGIN_LIST.md](PLUGIN_LIST.md)。
@@ -43,7 +45,7 @@ SGLang 调用的 aiter 函数不在这里，由 AKLR 的 aiter plugin 接管（`
 
 ## 3 原则
 
-两种方式都要遵守。各自的规则写在各自的文档里。
+几种方式都要遵守。各自的规则写在各自的文档里。
 
 1. Operator 只描述计算。它接管 SGLang 的哪段代码，在 Operator 之外声明。
 2. 接管的对象必须是 SGLang 中一个完整的、有名字的单位，并且整个接管。
@@ -55,15 +57,75 @@ SGLang 调用的 aiter 函数不在这里，由 AKLR 的 aiter plugin 接管（`
 
 ## 4 工作方式
 
-SGLang 启动时，通过入口点 `sglang.srt.plugins` 在每个进程里调用 `aklr.plugins.sglang:register`。它做三件事：启用 aiter plugin，安装 `kernels/` 的钩子，登记 `mono_kernels/` 的模型。
+SGLang 启动时，通过入口点 `sglang.srt.plugins` 在每个进程里调用 `aklr.plugins.sglang:register`。它做四件事：启用 aiter plugin，安装 `kernels/` 的钩子，登记 `models/` 的模型类，登记 `mono_kernels/` 的模型。
 
-## 5 TODO：layers、models
+## 5 `models/`
 
-还有两种接管方式没有实现，还要设计：
+做法和 vLLM plugin 的 `models/` 一样（[../vllm/README.md](../vllm/README.md) 第 4 节）：一个模型一个目录，目录里是我们自己的模型类，模型里的块（比如 MoE）可以换成我们的类，块的计算由 Operator 接管。
 
-| 目录 | 接管什么 | SGLang 中的位置 |
-|---|---|---|
-| `layers/` | 各模型共用的层 | `sglang.srt.layers` |
-| `models/` | 某个模型自己的层 | `sglang.srt.models` |
+### 5.1 目录
 
-初步的想法，没有定：接管某一层的 `forward`。例如 GLM-5.3 的 MoE 层，把路由、top-k 和专家计算合成一个 Operator。和 `kernels/` 的区别是，权重和配置保存在层对象上，所以 plugin 要多做两件事：判断一次调用能不能由 Operator 处理；从层对象中取出 Operator 的输入。
+```
+models/glm53/
+├── model.py              模型类、里面的模型、解码层
+└── layers/
+    └── moe/              MoE 这一块
+        ├── layer.py      MoE 类
+        ├── operator.py   它的 Operator，和 baseline.py、reference.py、initializer.py
+        ├── workloads/、traces/
+        └── impls/、results/
+```
+
+### 5.2 模型类
+
+```python
+@sgl_model(architecture="GlmMoeDsaForCausalLM", version="==1.0.0")
+class GlmMoeDsaForCausalLM(glm4_moe.GlmMoeDsaForCausalLM):
+    ...
+
+
+EntryClass = GlmMoeDsaForCausalLM
+```
+
+- `@sgl_model` 声明这个类替哪个架构、为哪个版本的 SGLang 写的，写法和 vLLM plugin 的 `@vllm_model` 一样。SGLang 的版本不符时，这个类不登记，日志里写原因。
+- `EntryClass` 是 SGLang 自己的约定，它的注册表靠这个找到类，并且把类名当架构名。所以模型类要和架构同名。
+- plugin 加载时用 SGLang 的 `ModelRegistry.register(目录, overwrite=True)` 登记。登记前检查，不通过就报错、SGLang 不启动：类必须继承 SGLang 给这个架构的类；一个架构只能有一个声明；别的 plugin 已经登记了这个架构时，要用户用 `SGLANG_PLUGINS` 选一个。
+
+写模型类时要知道：
+
+1. SGLang 的 `DeepseekV2ForCausalLM`、`DeepseekV2Model`、`DeepseekV2DecoderLayer` 在构造函数里写死了下一层的类名，没有替换的入口。`model.py` 里这三个类的构造函数是照 SGLang 1.0.0 抄的，只改了要换的类。SGLang 换版本后要对着新版本重抄。`tests/plugins/sglang/test_models.py` 逐句对比抄的和原来的，只允许列出来的几处不同。
+2. 里面的模型和解码层也和 SGLang 的类同名（`DeepseekV2Model`、`DeepseekV2DecoderLayer`）：SGLang 有几处按类名办事，比如 two batch overlap 按解码层的类名选做法。
+3. `model.py` 不管 SGLang 是什么版本都会被导入。新版本里它导入的 SGLang 模块挪了地方，启动会报错，可以先用 `AKLR_PLUGIN_SGLANG=0` 关掉。
+
+### 5.3 模型里的块
+
+`model.py` 的 `MOES` 列出我们的 MoE 类。每个类的 `config_disable_reasons` 给出它不支持这个模型或这台机器的原因。第一个没有原因的被用上；都有原因就用 SGLang 的 MoE，原因写进日志。
+
+`AklrGlm53MoEFp8`（`layers/moe/layer.py`）继承 SGLang 的 `DeepseekV2MoE`，用在 FP8 权重、GPU 的 FP8 是 e4m3fnuz（MI300X）的时候。它的 `forward`：
+
+| 这次调用 | 谁算 |
+|---|---|
+| 解码层的调用（只给 `hidden_states`），有合格的 kernel | kernel |
+| 解码层的调用，没有合格的 kernel | SGLang 的 `forward` |
+| 带别的参数的调用、0 行、要给填充行打掩码的 step、分段录的 CUDA graph 里的调用 | SGLang 的 `forward`，日志里写一次原因 |
+| 层的建法和 Operator 描述的不一样的 server（TP 不是 8、开了 EP、共享专家没有并进路由专家、不是 aiter 的 fused MoE 等） | 每次调用都是 SGLang 的 `forward`，日志里写原因 |
+
+### 5.4 MoE 的 Operator
+
+`sglang.glm53_moe_fp8@1` 描述一张卡上一次 MoE 的计算：gate 打分、选专家，到各专家输出的加权和。输入是 `hidden_states` 和层上存的权重（gate 的权重和 bias、专家的 FP8 权重和 scale）、`top_k`、`routed_scaling_factor`。
+
+- Baseline：按 SGLang `forward_normal` 的顺序调它自己的四步（router GEMM、分组 top-k、补上共享专家、aiter 的 `fused_moe`）。没有建真的层：SGLang 建层要读 server 的运行时设置。
+- Reference：同样的数学用 torch 写一遍。SGLang 的 router GEMM 输出 bf16，所以 logits 先舍入到 bf16。
+- 正确性的标准：kernel 和 Reference 比，SNR 不低于 25 dB，即 `aklr/core/operator/criteria.py` 的 `FP8_E4M3_SNR`。
+- workload：decode 是 CUDA graph 的 7 个大小（1、2、4、8、12、16、20 行），prefill 是 1 到 32768 行，分成 12 段。行数是从 MI300X 上的服务里录的。
+
+评测：
+
+```bash
+python -m aklr evaluate --kernels aklr/plugins/sglang/models/glm53/layers/moe/impls/gfx942/<编号>.json \
+    --devices 0 --repeats 3 --out <目录>
+```
+
+## 6 TODO：`layers/`
+
+各模型共用的层（`sglang.srt.layers`）。打算用 SGLang 的 `HookType.REPLACE` 换类，还没有做。

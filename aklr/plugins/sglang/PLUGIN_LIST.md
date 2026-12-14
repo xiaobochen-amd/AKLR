@@ -10,7 +10,13 @@
 |---|---|---|
 | `sglang.kernels.ops.attention.dsa.triton_sparse_mla.triton_sparse_mla_fwd` | GLM-5.3 | `kernels/sparse_mla/`，gfx950 有 1 个 kernel |
 
-## 2 `mono_kernels/`
+## 2 `models/`
+
+| 模型 | SGLang 里的架构名 | AKLR |
+|---|---|---|
+| GLM-5.3 | `GlmMoeDsaForCausalLM` | `models/glm53/`：模型类、里面的模型、解码层、MoE（FP8 权重）是我们的类。MoE 的 `forward` 由 Operator `sglang.glm53_moe_fp8@1` 接管，gfx942 有 1 个 kernel（1 到 16 行） |
+
+## 3 `mono_kernels/`
 
 | 模型 | SGLang 里的架构名 | AKLR |
 |---|---|---|

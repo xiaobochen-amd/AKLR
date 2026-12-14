@@ -6,13 +6,14 @@ sglang.srt.plugins.
 """
 
 from aklr.plugins.aiter import enable_aiter_provider
-from aklr.plugins.sglang import kernels, mono_kernels
+from aklr.plugins.sglang import kernels, models, mono_kernels
 
 
 def register() -> None:
-    """Has the aiter functions sglang calls, sglang's own kernel functions, and the models AKLR has a
-    mono kernel for, served by AKLR.
+    """Has the aiter functions sglang calls, sglang's own kernel functions, the models AKLR has a class of
+    its own for, and the models AKLR has a mono kernel for, served by AKLR.
     """
     enable_aiter_provider("aklr sglang plugin")
     kernels.register()
+    models.register()
     mono_kernels.register()
