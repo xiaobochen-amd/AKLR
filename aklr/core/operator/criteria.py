@@ -87,11 +87,11 @@ FP32_TOLERANCE = ToleranceCriterion(atol=1e-4, rtol=1e-4)
 BF16_TOLERANCE = ToleranceCriterion(atol=1e-2, rtol=1e-2)
 FP16_TOLERANCE = ToleranceCriterion(atol=1e-2, rtol=1e-2)
 
-# SNR floors of the GEMM tests (test_grouped_gemm.py, test_gemm_fp8.py, test_gemm_fp4.py), named by the
-# inputs' dtype. The fp8 and fp4 ones are against a reference on the unquantized inputs, so they include
-# the quantization error.
-GEMM_FP16_SNR = SNRCriterion(min_db=50)
-GEMM_BF16_SNR = SNRCriterion(min_db=45)
-GEMM_FP8_E4M3_SNR = SNRCriterion(min_db=25)
-GEMM_FP8_E5M2_SNR = SNRCriterion(min_db=20)
-GEMM_FP4_SNR = SNRCriterion(min_db=10)
+# SNR floors named by the dtype an operator computes in, for any operator: those of aiter's GEMM tests
+# (test_grouped_gemm.py, test_gemm_fp8.py, test_gemm_fp4.py). The fp8 and fp4 ones are against a
+# reference on the unquantized inputs, so they include the quantization error.
+FP16_SNR = SNRCriterion(min_db=50)
+BF16_SNR = SNRCriterion(min_db=45)
+FP8_E4M3_SNR = SNRCriterion(min_db=25)
+FP8_E5M2_SNR = SNRCriterion(min_db=20)
+FP4_SNR = SNRCriterion(min_db=10)
