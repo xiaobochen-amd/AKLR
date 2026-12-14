@@ -7,8 +7,10 @@
   "hashes": {
     "kernel": "e092e55d4e882b9c8f429d5eaa7dbfcd936c00de7e0c7d60400409918ffd448b",
     "traces": {
-      "traces/glm53.decode.jsonl": "187e5c29ce12908727d9baf7919de176363fab5a7f080527b057100d72432bee",
-      "traces/glm53.verify.jsonl": "615172347a5703ce24a11e214b3a566b401c9caaee96bb02a5362f72dd3de6af"
+      "traces/glm53.c1.mtp5.jsonl": "3e7640e02fb5b3bb32dc1c7d9fc029318c749dc5b99a9976057879cbc6502f88",
+      "traces/glm53.c2.mtp5.jsonl": "4f291e4b4277d79badf332c4974802a98be4eaade366f09b40e957b7858480a9",
+      "traces/glm53.decode.jsonl": "7a9091812ff2d42fa06856bf0a3dfa4822642e41942e3c1621f44ef0f3a40d5b",
+      "traces/glm53.padded.jsonl": "35940e84e2f5b4397dcb07d44dde4a1137510166d8b7baf30aa4f4474b679606"
     }
   },
   "results": [
@@ -83,14 +85,25 @@
           "w2_weight": {"tensor": {"dtype": "float8_e4m3fn"}},
           "w2_scale": {"tensor": {"dtype": "float32"}}
         },
-        "traces": ["traces/glm53.decode.jsonl", "traces/glm53.verify.jsonl"]
+        "traces": [
+          "traces/glm53.c1.mtp5.jsonl",
+          "traces/glm53.c2.mtp5.jsonl",
+          "traces/glm53.decode.jsonl",
+          "traces/glm53.padded.jsonl"
+        ]
       },
       "tasks": [
         {"task": "static_check", "passed": true, "metrics": {}},
-        {"task": "correctness", "passed": true, "baseline_passed": true, "metrics": {}},
+        {
+          "task": "correctness",
+          "passed": true,
+          "baseline_passed": false,
+          "metrics": {},
+          "reason": "rank 0: group 40: the baseline's layer_out: 19.47 against SNRCriterion(min_db=20); group 69: the baseline's kv_cache: 1 against ToleranceCriterion(atol=0.0625, rtol=0.25); rank 1: group 40: the baseline's layer_out: 19.47 against SNRCriterion(min_db=20); group 69: the baseline's kv_cache: 1 against ToleranceCriterion(atol=0.0625, rtol=0.25); rank 2: group 40: the baseline's layer_out: 19.47 against SNRCriterion(min_db=20); group 69: the baseline's kv_cache: 1 against ToleranceCriterion(atol=0.0625, rtol=0.25); rank 3: group 40: the baseline's layer_out: 19.47 against SNRCriterion(min_db=20); group 69: the baseline's kv_cache: 1 against ToleranceCriterion(atol=0.0625, rtol=0.25); rank 4: group 40: the baseline's layer_out: 19.47 against SNRCriterion(min_db=20); group 69: the baseline's kv_cache: 1 against ToleranceCriterion(atol=0.0625, rtol=0.25); rank 5: group 40: the baseline's layer_out: 19.47 against SNRCriterion(min_db=20); group 69: the baseline's kv_cache: 1 against ToleranceCriterion(atol=0.0625, rtol=0.25); rank 6: group 40: the baseline's layer_out: 19.47 against SNRCriterion(min_db=20); group 69: the baseline's kv_cache: 1 against ToleranceCriterion(atol=0.0625, rtol=0.25); rank 7: group 40: the baseline's layer_out: 19.47 against SNRCriterion(min_db=20); group 69: the baseline's kv_cache: 1 against ToleranceCriterion(atol=0.0625, rtol=0.25)"
+        },
         {"task": "cudagraph", "passed": true, "metrics": {}},
         {"task": "torch_compile", "passed": true, "metrics": {}},
-        {"task": "performance", "passed": null, "metrics": {"kernel_ms": 0.1375, "baseline_ms": 0.2652}}
+        {"task": "performance", "passed": null, "metrics": {"kernel_ms": 0.1334, "baseline_ms": 0.2632}}
       ]
     }
   ]

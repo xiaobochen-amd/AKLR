@@ -254,8 +254,10 @@
         }
       },
       "traces": [
+        "traces/glm53.c1.mtp5.jsonl",
+        "traces/glm53.c2.mtp5.jsonl",
         "traces/glm53.decode.jsonl",
-        "traces/glm53.verify.jsonl"
+        "traces/glm53.padded.jsonl"
       ]
     }
   ],
