@@ -18,16 +18,16 @@ sglang_spec = pytest.importorskip("sglang.kernels.plugin_kernels.amd.spec")
 
 from aklr.core.operator import Operator  # noqa: E402 - after the skip
 from aklr.evaluation.processes import run_group  # noqa: E402 - after the skip
-from aklr.plugins.sglang import mono_kernels  # noqa: E402 - after the skip
-from aklr.plugins.sglang.mono_kernels.glm53 import draft as glm53_draft  # noqa: E402 - after the skip
-from aklr.plugins.sglang.mono_kernels.glm53 import spec as glm53  # noqa: E402 - after the skip
-from aklr.plugins.sglang.mono_kernels.glm53.spec import SPEC, MonoRunner  # noqa: E402 - after the skip
+from aklr.plugins.sglang import monokernels  # noqa: E402 - after the skip
+from aklr.plugins.sglang.monokernels.glm53 import draft as glm53_draft  # noqa: E402 - after the skip
+from aklr.plugins.sglang.monokernels.glm53 import spec as glm53  # noqa: E402 - after the skip
+from aklr.plugins.sglang.monokernels.glm53.spec import SPEC, MonoRunner  # noqa: E402 - after the skip
 from tests.fake_op import kernels as fake  # noqa: E402 - after the skip
 
 needs_gpus = pytest.mark.skipif(torch.cuda.device_count() < 2, reason="needs 2 GPUs")
 GLM53 = SimpleNamespace(architectures=["GlmMoeDsaForCausalLM"], model_type="glm_moe_dsa")
 GLM53_DRAFT = SimpleNamespace(architectures=["GlmMoeDsaForCausalLMNextN"], model_type="glm_moe_dsa")
-GLM53_PACKAGE = "aklr.plugins.sglang.mono_kernels.glm53"
+GLM53_PACKAGE = "aklr.plugins.sglang.monokernels.glm53"
 ALL_SUM = (
     "import torch.distributed as dist\n\n\n"
     "def run(x):\n    y = x.clone()\n    dist.all_reduce(y)\n    return y\n"
@@ -40,12 +40,12 @@ def chosen(given: tuple[type[Operator], tuple[int, ...], int | None, bool]) -> l
     kernel; with check, the check switch is on.
     """
     operator, looked_for, without, check = given
-    os.environ[mono_kernels.CHECK_ENV] = "1" if check else "0"
+    os.environ[monokernels.CHECK_ENV] = "1" if check else "0"
     if dist.get_rank() == without:
-        mono_kernels.select = lambda *_: None
+        monokernels.select = lambda *_: None
     calls = {f"{rows} rows": {"x": torch.ones(rows, 8, device="cuda")} for rows in looked_for}
     try:
-        kernel_of = mono_kernels.choose_kernels(operator, calls)
+        kernel_of = monokernels.choose_kernels(operator, calls)
     except RuntimeError as error:
         return [str(error)]
     runs = []
@@ -262,8 +262,8 @@ def checked_steps(given: dict[str, Any]) -> list[Any]:
     are the hidden states of the logits processor, what the check logged, whether each layer's caches are
     left as sglang's layer wrote them, and the top-k and the next layer's index sglang's layers were given.
     """
-    os.environ[mono_kernels.CHECK_ENV] = "1"
-    from aklr.plugins.sglang.mono_kernels.glm53 import check
+    os.environ[monokernels.CHECK_ENV] = "1"
+    from aklr.plugins.sglang.monokernels.glm53 import check
 
     model, layers = model_of_the_test()
     for layer in layers:
@@ -333,32 +333,32 @@ def found(config=GLM53):
 
 
 def test_the_models_declared_are_registered_with_sglang():
-    mono_kernels.register()
+    monokernels.register()
     assert found() is SPEC
     assert found(GLM53_DRAFT) is glm53_draft.SPEC  # a draft model's spec is in another module than spec.py
 
 
 def test_nothing_is_registered_with_the_plugin_switched_off(monkeypatch):
     monkeypatch.setenv("AKLR_PLUGIN_SGLANG", "0")
-    mono_kernels.register()
+    monokernels.register()
     assert found() is None
 
 
 def test_a_model_declared_for_another_sglang_is_not_registered(monkeypatch):
     others = [
-        mono_kernels.SglMonoKernel(**(vars(model) | {"version": "==0.0.1"}))
-        for model in mono_kernels.declared_models()
+        monokernels.SglMonokernel(**(vars(model) | {"version": "==0.0.1"}))
+        for model in monokernels.declared_models()
     ]
-    monkeypatch.setattr(mono_kernels, "declared_models", lambda: others)
-    mono_kernels.register()
+    monkeypatch.setattr(monokernels, "declared_models", lambda: others)
+    monokernels.register()
     assert found() is None and found(GLM53_DRAFT) is None
 
 
-@pytest.mark.parametrize("model", mono_kernels.declared_models(), ids=lambda model: model.architecture)
+@pytest.mark.parametrize("model", monokernels.declared_models(), ids=lambda model: model.architecture)
 def test_a_model_another_plugin_serves_too_is_refused_when_its_server_starts(model):
     spec = importlib.import_module(f"{model.package}.{model.spec}").SPEC
     config = SimpleNamespace(architectures=[model.architecture], model_type=model.model_type)
-    mono_kernels.register()
+    monokernels.register()
     arguments = SimpleNamespace(speculative_algorithm="EAGLE", expert_distribution_recorder_mode=None)
     assert spec.config_disable_reasons(arguments, config) == []
     sglang_spec.register(backend="amd", architecture=model.architecture, path="other.spec:SPEC")
@@ -368,14 +368,14 @@ def test_a_model_another_plugin_serves_too_is_refused_when_its_server_starts(mod
 
 
 def test_a_model_declared_outside_the_directory_is_not_taken():
-    mono_kernels.sgl_mono_kernel(package="elsewhere.model", architecture="A", model_type="a", version=">=0")
+    monokernels.sgl_monokernel(package="elsewhere.model", architecture="A", model_type="a", version=">=0")
     try:
-        assert [(model.package, model.spec) for model in mono_kernels.declared_models()] == [
+        assert [(model.package, model.spec) for model in monokernels.declared_models()] == [
             (GLM53_PACKAGE, "spec"),
             (GLM53_PACKAGE, "draft"),
         ]
     finally:
-        mono_kernels._declared.pop()
+        monokernels._declared.pop()
 
 
 KINDS = ["dense_index_layer", "dense_index_layer", "moe_layer", "moe_index_layer", "moe_layer", "moe_layer"]
@@ -650,9 +650,9 @@ def draft_of_the_test(monkeypatch, check: bool = False, without: str | None = No
     def log(text: str, *values: Any, rank: int) -> None:
         logged.append(text % values)
 
-    from aklr.plugins.sglang.mono_kernels.glm53 import check as glm53_check
+    from aklr.plugins.sglang.monokernels.glm53 import check as glm53_check
 
-    monkeypatch.setenv(mono_kernels.CHECK_ENV, "1" if check else "0")
+    monkeypatch.setenv(monokernels.CHECK_ENV, "1" if check else "0")
     monkeypatch.setattr(
         glm53_draft, "choose_kernels", lambda operator, calls: kernel_of_kind(kinds[operator])
     )
@@ -822,7 +822,7 @@ def test_with_the_check_switch_on_a_draft_step_is_sglangs_own_and_each_kernel_is
     written = torch.zeros(32, 8)
     written[3:7] = 2
     assert torch.equal(decoder.kv_cache, written)  # what the kernel wrote into the cache is taken back
-    start, *of_steps = [text for text in logged if text.startswith(mono_kernels.CHECK_ENV)]
+    start, *of_steps = [text for text in logged if text.startswith(monokernels.CHECK_ENV)]
     assert "the draft model's steps are computed by sglang's own code" in start
     assert len(of_steps) == 2
     head, *lines = of_steps[1].split("\n")
@@ -913,10 +913,10 @@ def test_with_the_check_switch_on_a_call_without_a_kernel_is_told_none(dist_oper
 
 
 def test_the_check_switch_is_off_unless_set_to_1(monkeypatch):
-    monkeypatch.delenv(mono_kernels.CHECK_ENV, raising=False)
-    assert not mono_kernels.is_checking()
-    monkeypatch.setenv(mono_kernels.CHECK_ENV, "1")
-    assert mono_kernels.is_checking()
-    monkeypatch.setenv(mono_kernels.CHECK_ENV, "yes")
+    monkeypatch.delenv(monokernels.CHECK_ENV, raising=False)
+    assert not monokernels.is_checking()
+    monkeypatch.setenv(monokernels.CHECK_ENV, "1")
+    assert monokernels.is_checking()
+    monkeypatch.setenv(monokernels.CHECK_ENV, "yes")
     with pytest.raises(ValueError, match="AKLR_PLUGIN_SGLANG_MONO_CHECK"):
-        mono_kernels.is_checking()
+        monokernels.is_checking()

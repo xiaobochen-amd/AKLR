@@ -13,9 +13,9 @@ from typing import Any
 import torch
 
 from aklr.core.operator import Axis, Definition, DistOperator, Tensor
-from aklr.plugins.sglang.mono_kernels.glm53.layers.baseline import Glm53LayerBaseline
-from aklr.plugins.sglang.mono_kernels.glm53.layers.initializer import Glm53LayerInitializer
-from aklr.plugins.sglang.mono_kernels.glm53.layers.reference import (
+from aklr.plugins.sglang.monokernels.glm53.layers.baseline import Glm53LayerBaseline
+from aklr.plugins.sglang.monokernels.glm53.layers.initializer import Glm53LayerInitializer
+from aklr.plugins.sglang.monokernels.glm53.layers.reference import (
     FP8_LINEARS,
     INDEX_TOPK,
     SHUFFLED,

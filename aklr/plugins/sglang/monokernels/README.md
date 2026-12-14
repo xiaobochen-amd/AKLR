@@ -1,4 +1,4 @@
-# mono_kernels
+# monokernels
 
 用 AKLR 的 kernel 接管一个模型的整步推理。
 
@@ -61,7 +61,7 @@ SGLang 也会给草稿模型打一行 `monokernel aklr_glm53_nextn ... runs targ
 ## 3 目录
 
 ```
-mono_kernels/
+monokernels/
 ├── __init__.py          各模型共用的代码
 └── glm53/               一个模型
     ├── __init__.py      声明这个模型
@@ -137,7 +137,7 @@ kernel 文件放在 `impls/<架构>/` 下。评测：
 
 ```bash
 python -m aklr evaluate \
-    --kernels aklr/plugins/sglang/mono_kernels/glm53/embed/impls/gfx950/59e2e041.json \
+    --kernels aklr/plugins/sglang/monokernels/glm53/embed/impls/gfx950/59e2e041.json \
     --devices 0,1,2,3,4,5,6,7 --repeats 3 --out <目录>
 ```
 
@@ -190,12 +190,12 @@ kernel 写过 SGLang 的 cache 的，对比完要把 SGLang 写的内容放回�
 
 以 `glm53/` 为例。
 
-**第 1 步：声明。** 在 `mono_kernels/<模型>/__init__.py` 里：
+**第 1 步：声明。** 在 `monokernels/<模型>/__init__.py` 里：
 
 ```python
-from aklr.plugins.sglang.mono_kernels import sgl_mono_kernel
+from aklr.plugins.sglang.monokernels import sgl_monokernel
 
-sgl_mono_kernel(
+sgl_monokernel(
     package=__name__,
     architecture="GlmMoeDsaForCausalLM",  # HF 的 architecture
     model_type="glm_moe_dsa",             # HF 的 model_type，必须写
@@ -206,7 +206,7 @@ sgl_mono_kernel(
 模型带草稿模型时，在同一个 `__init__.py` 里再声明一次。`architecture` 写 SGLang 给草稿模型的名字，`spec` 写放它的 `SPEC` 的文件：
 
 ```python
-sgl_mono_kernel(
+sgl_monokernel(
     package=__name__,
     architecture="GlmMoeDsaForCausalLMNextN",
     model_type="glm_moe_dsa",
@@ -314,7 +314,7 @@ AKLR_PLUGIN_SGLANG_MONO_CHECK: draft model, DRAFT_EXTEND_V2 step 3 of 16 rows, A
 1. 在新版本上跑测试：
 
    ```bash
-   pytest tests/plugins/sglang/test_mono_kernels.py
+   pytest tests/plugins/sglang/test_monokernels.py
    ```
 
    测试里记着 `MonoRunner.forward` 对照的 SGLang 函数的源码哈希。函数有改动，测试就失败。

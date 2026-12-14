@@ -9,7 +9,7 @@ import torch
 import torch.distributed as dist
 
 from aklr.core.operator import DistBaseline
-from aklr.plugins.sglang.mono_kernels.glm53.layers.reference import (
+from aklr.plugins.sglang.monokernels.glm53.layers.reference import (
     EPS,
     FP8,
     FP8_LINEARS,

@@ -16,12 +16,12 @@
 |---|---|---|
 | GLM-5.3 | `GlmMoeDsaForCausalLM` | `models/glm53/`：模型类、里面的模型、解码层、MoE（FP8 权重）是我们的类。MoE 的 `forward` 由 Operator `sglang.glm53_moe_fp8@1` 接管，gfx942 有 1 个 kernel（1 到 16 行） |
 
-## 3 `mono_kernels/`
+## 3 `monokernels/`
 
 | 模型 | SGLang 里的架构名 | AKLR |
 |---|---|---|
-| GLM-5.3 | `GlmMoeDsaForCausalLM` | `mono_kernels/glm53/` |
-| GLM-5.3 的草稿模型 | `GlmMoeDsaForCausalLMNextN` | `mono_kernels/glm53/` |
+| GLM-5.3 | `GlmMoeDsaForCausalLM` | `monokernels/glm53/` |
+| GLM-5.3 的草稿模型 | `GlmMoeDsaForCausalLMNextN` | `monokernels/glm53/` |
 
 GLM-5.3 做了的模块：
 

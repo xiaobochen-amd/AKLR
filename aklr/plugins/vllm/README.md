@@ -105,7 +105,7 @@ custom_ops/silu_and_mul/
 └── ...             其余和 sglang/kernels/ 一样
 ```
 
-子类不能写在 `operator.py` 里：AKLR 在没装 vLLM 的地方也会导入所有的 `operator.py`，`operator.py` 不能导入 vLLM。`sglang/mono_kernels/` 的 `spec.py` 单独放也是这个原因。
+子类不能写在 `operator.py` 里：AKLR 在没装 vLLM 的地方也会导入所有的 `operator.py`，`operator.py` 不能导入 vLLM。`sglang/monokernels/` 的 `spec.py` 单独放也是这个原因。
 
 放子类的文件，名字是所在目录名的单数：
 
@@ -263,7 +263,7 @@ models/glm53/
 │       ├── layer.py      继承 vLLM 的 MoE：一个基类，每种权重格式一个子类（支持哪些配置、forward）
 │       └── operator.py   它们的 Operator，一种权重格式一个；其余文件同 3.2，两个 Operator 共用
 │
-└── mono/                 整步的块，自成一体。里面和 sglang/mono_kernels/glm53/ 一样
+└── mono/                 整步的块，自成一体。里面和 sglang/monokernels/glm53/ 一样
     ├── README.md
     ├── __init__.py       对照开关的名字，choose_kernels：给一种模块选好 kernel
     ├── spec.py           MonoRunner：跑一步。config_disable_reasons：这台服务哪里不支持
@@ -393,7 +393,7 @@ class AklrGlm53MoEFp8(AklrGlm53MoE):                   # 权重是 FP8 的 MoE
 
 ### 4.8 mono
 
-mono 是最大的一块：接管一整步。embedding 和 78 个解码层跑我们的 kernel，最后的 norm 还是 vLLM 的。它的文档是 [models/glm53/mono/README.md](models/glm53/mono/README.md)，做法和 SGLang 那边的 `mono_kernels/` 一样。这里只讲它怎么接进 `model.py`。
+mono 是最大的一块：接管一整步。embedding 和 78 个解码层跑我们的 kernel，最后的 norm 还是 vLLM 的。它的文档是 [models/glm53/mono/README.md](models/glm53/mono/README.md)，做法和 SGLang 那边的 `monokernels/` 一样。这里只讲它怎么接进 `model.py`。
 
 SGLang 有官方的 mono-kernel 入口，vLLM 没有：`--monokernel` 只是一个开关，vLLM 自带的各个模型自己读它。所以入口做的三件事，由 `AklrGlm53Model` 做：
 

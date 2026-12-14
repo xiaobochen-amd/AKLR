@@ -17,7 +17,7 @@ SGLANG_PLUGINS=aklr sglang serve ...
 ```
 sglang.triton_sparse_mla_fwd@1 serves sglang.kernels.ops.attention.dsa.triton_sparse_mla.triton_sparse_mla_fwd
 aklr.plugins.sglang.models.glm53.model:GlmMoeDsaForCausalLM serves GlmMoeDsaForCausalLM
-GlmMoeDsaForCausalLM has a mono kernel: aklr.plugins.sglang.mono_kernels.glm53.spec:SPEC
+GlmMoeDsaForCausalLM has a mono kernel: aklr.plugins.sglang.monokernels.glm53.spec:SPEC
 ```
 
 没有接管的也会写出原因，比如 SGLang 的版本不符。
@@ -27,8 +27,8 @@ GlmMoeDsaForCausalLM has a mono kernel: aklr.plugins.sglang.mono_kernels.glm53.s
 | 环境变量 | 作用 | 默认 |
 |---|---|---|
 | `AKLR_PLUGIN` | 设为 0：关闭整个 AKLR | 1 |
-| `AKLR_PLUGIN_SGLANG` | 设为 0：关闭 `kernels/`、`models/` 和 `mono_kernels/`。aiter 的函数仍由 aiter plugin 接管 | 1 |
-| `AKLR_PLUGIN_SGLANG_MONO_CHECK` | 设为 1：打开 `mono_kernels/` 的对照开关，开发时用，见 [mono_kernels/README.md](mono_kernels/README.md) 第 7 节 | 0 |
+| `AKLR_PLUGIN_SGLANG` | 设为 0：关闭 `kernels/`、`models/` 和 `monokernels/`。aiter 的函数仍由 aiter plugin 接管 | 1 |
+| `AKLR_PLUGIN_SGLANG_MONO_CHECK` | 设为 1：打开 `monokernels/` 的对照开关，开发时用，见 [monokernels/README.md](monokernels/README.md) 第 7 节 | 0 |
 | `AKLR_LOG_LEVEL` | 设为 `INFO`：日志里写出接管了什么、没接管的原因 | `WARNING` |
 
 ## 2 三种接管方式
@@ -37,7 +37,7 @@ GlmMoeDsaForCausalLM has a mono kernel: aklr.plugins.sglang.mono_kernels.glm53.s
 |---|---|---|---|
 | `kernels/` | SGLang 的一个 kernel 函数（`sglang.kernels.ops` 下的） | 装好就生效 | [kernels/README.md](kernels/README.md) |
 | `models/` | 一个模型的模型类：SGLang 按架构名建模型时，建的是我们的类。模型里的块可以换成我们的 | 装好就生效 | 第 5 节 |
-| `mono_kernels/` | 一个模型的整步推理 | 启动 SGLang 时加 `--enable-amd-monokernel` | [mono_kernels/README.md](mono_kernels/README.md) |
+| `monokernels/` | 一个模型的整步推理 | 启动 SGLang 时加 `--enable-amd-monokernel` | [monokernels/README.md](monokernels/README.md) |
 
 要加新的 kernel，先看它属于哪一种，再看对应的文档。能接什么、接了什么，见 [PLUGIN_LIST.md](PLUGIN_LIST.md)。
 
@@ -57,7 +57,7 @@ SGLang 调用的 aiter 函数不在这里，由 AKLR 的 aiter plugin 接管（`
 
 ## 4 工作方式
 
-SGLang 启动时，通过入口点 `sglang.srt.plugins` 在每个进程里调用 `aklr.plugins.sglang:register`。它做四件事：启用 aiter plugin，安装 `kernels/` 的钩子，登记 `models/` 的模型类，登记 `mono_kernels/` 的模型。
+SGLang 启动时，通过入口点 `sglang.srt.plugins` 在每个进程里调用 `aklr.plugins.sglang:register`。它做四件事：启用 aiter plugin，安装 `kernels/` 的钩子，登记 `models/` 的模型类，登记 `monokernels/` 的模型。
 
 ## 5 `models/`
 

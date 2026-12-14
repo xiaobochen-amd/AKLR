@@ -31,15 +31,15 @@ from sglang.srt.mem_cache.memory_pool import DSATokenToKVPool
 from sglang.srt.model_executor.forward_context import get_attn_backend, get_token_to_kv_pool
 
 from aklr.core.operator import DistOperator, Tensor
-from aklr.plugins.sglang.mono_kernels import choose_kernels, conflict_reasons, evaluated_sizes, is_checking
-from aklr.plugins.sglang.mono_kernels.glm53.embed.operator import Glm53Embed
-from aklr.plugins.sglang.mono_kernels.glm53.head.operator import Glm53Head
-from aklr.plugins.sglang.mono_kernels.glm53.layers.operator import (
+from aklr.plugins.sglang.monokernels import choose_kernels, conflict_reasons, evaluated_sizes, is_checking
+from aklr.plugins.sglang.monokernels.glm53.embed.operator import Glm53Embed
+from aklr.plugins.sglang.monokernels.glm53.head.operator import Glm53Head
+from aklr.plugins.sglang.monokernels.glm53.layers.operator import (
     Glm53DenseIndexLayer,
     Glm53MoeIndexLayer,
     Glm53MoeLayer,
 )
-from aklr.plugins.sglang.mono_kernels.glm53.layers.reference import INDEX_TOPK
+from aklr.plugins.sglang.monokernels.glm53.layers.reference import INDEX_TOPK
 
 # ---- Constants ----
 
@@ -390,7 +390,7 @@ class MonoRunner:
 
 def _build(model: Any, hf_config: Any, context: BuildContext) -> MonoRunner:
     if is_checking():
-        from aklr.plugins.sglang.mono_kernels.glm53.check import CheckedMonoRunner  # it imports this module
+        from aklr.plugins.sglang.monokernels.glm53.check import CheckedMonoRunner  # it imports this module
 
         return CheckedMonoRunner(model, context.widths)
     return MonoRunner(model, context.widths)

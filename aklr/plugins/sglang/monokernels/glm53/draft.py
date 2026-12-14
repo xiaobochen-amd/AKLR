@@ -35,11 +35,11 @@ from sglang.srt.layers.attention.index_topk_share import IndexTopKShareState
 from sglang.srt.layers.layer_boundary.residual import batch as residual_batch
 
 from aklr.core.logger import logger
-from aklr.plugins.sglang.mono_kernels import choose_kernels, is_checking
-from aklr.plugins.sglang.mono_kernels.glm53.head.operator import Glm53Head
-from aklr.plugins.sglang.mono_kernels.glm53.layers.reference import VERIFY_ROWS
-from aklr.plugins.sglang.mono_kernels.glm53.nextn_entry.operator import Glm53NextnEntry
-from aklr.plugins.sglang.mono_kernels.glm53.spec import (
+from aklr.plugins.sglang.monokernels import choose_kernels, is_checking
+from aklr.plugins.sglang.monokernels.glm53.head.operator import Glm53Head
+from aklr.plugins.sglang.monokernels.glm53.layers.reference import VERIFY_ROWS
+from aklr.plugins.sglang.monokernels.glm53.nextn_entry.operator import Glm53NextnEntry
+from aklr.plugins.sglang.monokernels.glm53.spec import (
     LAYER_OPERATORS,
     RESIDENT_BLOCKS,
     SERVED_ROWS,
@@ -251,7 +251,7 @@ def _build(model: Any, hf_config: Any, context: BuildContext) -> DraftMonoRunner
     # every number of rows a draft step may have, not sglang's of the target's verify steps (context.widths)
     if is_checking():
         # here, not above: check.py imports this module
-        from aklr.plugins.sglang.mono_kernels.glm53.check import CheckedDraftMonoRunner
+        from aklr.plugins.sglang.monokernels.glm53.check import CheckedDraftMonoRunner
 
         return CheckedDraftMonoRunner(model, SERVED_ROWS)
     return DraftMonoRunner(model, SERVED_ROWS)

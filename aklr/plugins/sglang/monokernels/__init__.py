@@ -3,7 +3,7 @@
 
 """Models AKLR serves a whole step of, through sglang's mono-kernel entry
 (sglang.kernels.plugin_kernels.amd), which a server started with --enable-amd-monokernel uses. Each model
-has a directory here: its __init__.py declares it with sgl_mono_kernel, and its spec.py holds SPEC, the
+has a directory here: its __init__.py declares it with sgl_monokernel, and its spec.py holds SPEC, the
 MonoSpec sglang imports when a server of the model starts. A directory may declare its model's draft model
 too, which sglang loads as a model of its own: its SPEC is in another module of the directory. This module
 gathers the declarations, keeps those for the sglang installed, and registers them. A spec picks the
@@ -37,7 +37,7 @@ CHECK_ENV = "AKLR_PLUGIN_SGLANG_MONO_CHECK"  # the check switch (is_checking)
 
 
 @dataclass(frozen=True, kw_only=True)
-class SglMonoKernel:
+class SglMonokernel:
     """A model AKLR has a mono kernel for."""
 
     package: str  # the model's directory here, as a module
@@ -53,23 +53,23 @@ class SglMonoKernel:
         return f"{self.package}.{self.spec}:SPEC"
 
 
-_declared: list[SglMonoKernel] = []
+_declared: list[SglMonokernel] = []
 
 
-def sgl_mono_kernel(
+def sgl_monokernel(
     *, package: str, architecture: str, model_type: str, version: str, spec: str = "spec"
 ) -> None:
     """In a model's __init__.py, package its __name__: declares the model, or its draft model, whose spec
     is in another module than spec.py.
     """
     _declared.append(
-        SglMonoKernel(
+        SglMonokernel(
             package=package, architecture=architecture, model_type=model_type, version=version, spec=spec
         )
     )
 
 
-def declared_models() -> list[SglMonoKernel]:
+def declared_models() -> list[SglMonokernel]:
     """The models declared in the directories here; one declared elsewhere is not among them."""
     for module in pkgutil.iter_modules(__path__, f"{__name__}."):
         if module.ispkg:

@@ -8,7 +8,7 @@ from typing import Any
 import torch
 
 from aklr.core.operator import FixedValue, Initializer, RangeValue, Workload
-from aklr.plugins.sglang.mono_kernels.glm53.layers.reference import (
+from aklr.plugins.sglang.monokernels.glm53.layers.reference import (
     BLOCK,
     FP8,
     FP8_MAX,

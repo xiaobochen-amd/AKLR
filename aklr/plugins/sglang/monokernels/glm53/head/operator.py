@@ -6,9 +6,9 @@ from typing import Any
 import torch
 
 from aklr.core.operator import Axis, Definition, DistOperator, Tensor
-from aklr.plugins.sglang.mono_kernels.glm53.head.baseline import Glm53HeadBaseline
-from aklr.plugins.sglang.mono_kernels.glm53.head.initializer import Glm53HeadInitializer
-from aklr.plugins.sglang.mono_kernels.glm53.head.reference import Glm53HeadReference
+from aklr.plugins.sglang.monokernels.glm53.head.baseline import Glm53HeadBaseline
+from aklr.plugins.sglang.monokernels.glm53.head.initializer import Glm53HeadInitializer
+from aklr.plugins.sglang.monokernels.glm53.head.reference import Glm53HeadReference
 
 rows = Axis(name="rows", description="tokens of the step, a row each")
 d_model = Axis(name="d_model", description="values of a hidden state")

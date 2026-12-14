@@ -6,7 +6,7 @@ sglang.srt.plugins.
 """
 
 from aklr.plugins.aiter import enable_aiter_provider
-from aklr.plugins.sglang import kernels, models, mono_kernels
+from aklr.plugins.sglang import kernels, models, monokernels
 
 
 def register() -> None:
@@ -16,4 +16,4 @@ def register() -> None:
     enable_aiter_provider("aklr sglang plugin")
     kernels.register()
     models.register()
-    mono_kernels.register()
+    monokernels.register()

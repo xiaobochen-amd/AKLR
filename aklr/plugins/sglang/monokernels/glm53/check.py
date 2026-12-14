@@ -26,10 +26,10 @@ from sglang.srt.runtime_context import get_exec
 from sglang.srt.utils import BumpAllocator
 
 from aklr.core.logger import logger
-from aklr.plugins.sglang.mono_kernels import CHECK_ENV
-from aklr.plugins.sglang.mono_kernels.glm53.draft import DraftMonoRunner
-from aklr.plugins.sglang.mono_kernels.glm53.layers.reference import INDEX_PAGE, cached_keys
-from aklr.plugins.sglang.mono_kernels.glm53.spec import MonoRunner
+from aklr.plugins.sglang.monokernels import CHECK_ENV
+from aklr.plugins.sglang.monokernels.glm53.draft import DraftMonoRunner
+from aklr.plugins.sglang.monokernels.glm53.layers.reference import INDEX_PAGE, cached_keys
+from aklr.plugins.sglang.monokernels.glm53.spec import MonoRunner
 
 COMPARED_STEPS = 10  # the steps compared of each number of rows: a step logs a line a layer
 COLUMNS = ("out dB (worst)", "KV dB (worst)", "index dB (worst)", "top-k same")

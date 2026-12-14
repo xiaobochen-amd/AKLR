@@ -6,9 +6,9 @@ from typing import Any
 import torch
 
 from aklr.core.operator import Axis, Definition, DistOperator, Scalar, Tensor
-from aklr.plugins.sglang.mono_kernels.glm53.nextn_entry.baseline import Glm53NextnEntryBaseline
-from aklr.plugins.sglang.mono_kernels.glm53.nextn_entry.initializer import Glm53NextnEntryInitializer
-from aklr.plugins.sglang.mono_kernels.glm53.nextn_entry.reference import Glm53NextnEntryReference
+from aklr.plugins.sglang.monokernels.glm53.nextn_entry.baseline import Glm53NextnEntryBaseline
+from aklr.plugins.sglang.monokernels.glm53.nextn_entry.initializer import Glm53NextnEntryInitializer
+from aklr.plugins.sglang.monokernels.glm53.nextn_entry.reference import Glm53NextnEntryReference
 
 BF16 = (torch.bfloat16,)
 

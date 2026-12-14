@@ -4,9 +4,9 @@
 import torch
 
 from aklr.core.operator import Axis, Definition, DistOperator, Tensor
-from aklr.plugins.sglang.mono_kernels.glm53.embed.baseline import Glm53EmbedBaseline
-from aklr.plugins.sglang.mono_kernels.glm53.embed.initializer import Glm53EmbedInitializer
-from aklr.plugins.sglang.mono_kernels.glm53.embed.reference import Glm53EmbedReference
+from aklr.plugins.sglang.monokernels.glm53.embed.baseline import Glm53EmbedBaseline
+from aklr.plugins.sglang.monokernels.glm53.embed.initializer import Glm53EmbedInitializer
+from aklr.plugins.sglang.monokernels.glm53.embed.reference import Glm53EmbedReference
 
 rows = Axis(name="rows", description="tokens of the step, a row each")
 vocab_rows = Axis(name="vocab_rows", description="this rank's rows of the vocabulary")

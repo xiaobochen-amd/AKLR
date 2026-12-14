@@ -6,7 +6,7 @@
 (is_checking), how a module's kernels are picked when a server starts (choose_kernels), and the sizes they
 were evaluated at (evaluated_sizes).
 
-It is laid out as AKLR's mono kernels for sglang are (aklr/plugins/sglang/mono_kernels). See README.md.
+It is laid out as AKLR's mono kernels for sglang are (aklr/plugins/sglang/monokernels). See README.md.
 """
 
 import inspect

@@ -6,7 +6,7 @@ vLLM 自己算一步，要依次启动很多个 kernel，中间还有跨卡的 a
 
 用 vLLM 官方的开关 `--monokernel` 打开，不改 vLLM 的代码。
 
-做法和 SGLang 那边的 mono kernel 一样（[aklr/plugins/sglang/mono_kernels/README.md](../../../../sglang/mono_kernels/README.md)），文件名、类名、函数名也一样。不一样的地方只有入口，见第 2 节。
+做法和 SGLang 那边的 mono kernel 一样（[aklr/plugins/sglang/monokernels/README.md](../../../../sglang/monokernels/README.md)），文件名、类名、函数名也一样。不一样的地方只有入口，见第 2 节。
 
 ## 1 使用
 
@@ -109,11 +109,11 @@ kernel 放在模块目录的 `impls/<架构>/<编号>.json`，它的评测结果
 
 一个目录可以放一种模块，也可以放几种。怎么分由开发者决定。
 
-和 SGLang 那边的 `mono_kernels/glm53/` 对照：
+和 SGLang 那边的 `monokernels/glm53/` 对照：
 
 | SGLang | 这里 | 说明 |
 |---|---|---|
-| `mono_kernels/__init__.py` | `mono/__init__.py` | `choose_kernels`、`is_checking`。登记模型的那部分这里没有：模型在 `../model.py` 里用 `@vllm_model` 声明 |
+| `monokernels/__init__.py` | `mono/__init__.py` | `choose_kernels`、`is_checking`。登记模型的那部分这里没有：模型在 `../model.py` 里用 `@vllm_model` 声明 |
 | `glm53/spec.py` | `mono/spec.py` | `MonoRunner`、`config_disable_reasons` |
 | `glm53/check.py` | `mono/check.py` | `CheckedMonoRunner` |
 | `glm53/embed/` | `mono/embed/` | Operator 的名字是 `vllm.glm53_embed@1` |
