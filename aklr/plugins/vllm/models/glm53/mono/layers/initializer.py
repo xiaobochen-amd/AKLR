@@ -14,71 +14,39 @@ from aklr.plugins.vllm.models.glm53.mono.layers.reference import (
     FP8,
     FP8_MAX,
     INDEX_TOPK,
+    ROPE_BASE,
     ROUTED,
     ROW_PADDING,
     SHUFFLED,
     TILE,
 )
 
-# the sizes a workload may leave open: a server's KV cache and rotary table are as large as it is started
-# with. Here they are these, or what the fullest step of the workload's traces needs where that is more.
+# The sizes a workload may leave open: a server's KV cache and rotary table are as large as it is started
+# with. They are these, or more where the fullest step of the workload's traces needs more.
 BLOCKS = 1024
 N_POSITIONS = 8192
-ROPE_BASE = 8000000.0  # GLM-5.3's
 EXPERTS_AT_ONCE = 32
-# A weight's size: each 128 x 128 block's scale is that of unit gain times 2 ** u, u uniform over GAIN_SPAN
-# below the weight's most. The scales are drawn below unit gain: at unit gain the experts add twice the
-# stream to it, and the fp8 rounding of their inputs turns any two right kernels' last bits into percents of
-# layer_out. q_b and the absorb weights are drawn an octave higher, at unit gain in the mean, which keeps the
-# attention at a tenth of the stream. It can be no more and layer_out still be judged: vLLM rounds the
-# attention's query to E4M3, so two right attentions are some 26 dB apart.
+# How large the weights are drawn (the reasons: ../README.md, section 8). A 128 x 128 block's scale is that
+# of unit gain times 2 ** u, u uniform over GAIN_SPAN below the weight's most. The most is 0, but
+# ATTENTION_MOST for q_b and the absorb weights.
 GAIN_SPAN = 3.0
 ATTENTION_MOST = 1.0
-# A row's 8 routed experts are its own draw: its stream is moved within the router's rows' span so that
-# those experts' logits are drawn in ROUTE_LOGITS and the others' are 0. Of a normal stream's 256 scores the
-# 8th and the 9th are often a thousandth apart, less than a bf16 router GEMM is from the exact product, and
-# a row routed to another expert is another row.
+# A row's 8 routed experts are drawn: their router logits are in ROUTE_LOGITS and the others' are 0, so
+# no rounding changes a route (the reasons: ../README.md, section 8).
 ROUTE_LOGITS = (2.5, 4.5)
 
 
 class Glm53LayerInitializer(Initializer):
-    """A group for each step of the workload's traces (_steps), shaped as vLLM's tensors are, of any of
-    GLM-5.3's three kinds of decoder layer: it makes the inputs the definition lists, each drawn the same way
-    whichever the kind.
+    """Makes a group of inputs for each step of the workload's traces, for any of the three kinds of layer.
 
-    A trace is of a model and its traffic, as sglang's layers' are: its first line what the model fixes,
-    then a line per step, each row's [q, kv]. A step is a decode step, a row a request: q is 1, and kv the
-    keys the row sees. A row of q 0 is a padding row, which vLLM fills a step up to the rows of its CUDA
-    graph with: its kv is 0, or 1 where the step is a graph's capture, whose rows are all padding.
+    A trace's first line is what the model fixes. Each line after it is a step: [q, kv] for each request,
+    its q rows of the step and the kv keys its last row sees. [0, kv] is a padding row. The format, and how
+    each input is drawn: ../README.md, section 8.
 
-        {"model": "zai-org/GLM-5.3", "topk": 2048}
-        [[1, 18]]
-        [[1, 3000], [1, 40], [0, 0], [0, 0]]
-        [[0, 1], [0, 1]]
-
-    The same on every rank, drawn on the CPU from the seed: the stream, the rows' positions, slots, block
-    tables and lengths, the KV cache and the index cache (vLLM's ranks hold the same entries: qkv_a and the
-    indexer are replicated), the rotary table, the norms, qkv_a, the indexer's weights, the router and its
-    bias. Each rank's own: q_b, w_uk_t, w_uv, o_proj and the experts or the dense MLP, its shard of them.
-    The weights are the same in every group.
-
-    Of a layer with experts the stream is normal but for its part in the router's rows' span, which gives
-    each row 8 experts of its own draw (ROUTE_LOGITS), routes with a margin no rounding crosses.
-
-    A request's row is at position kv - 1 and sees kv keys, its own the last; it is written at its
-    position's slot of the request's block table, whose entries past the context are vLLM's null block, 0,
-    and no two requests share a block. A padding row is at position 0, its slot -1 and its block table all
-    the null block. A row of more than 2048 keys has its top-k chosen by score,
-    another's is every key. A layer handed its top-k (topk_indices) is handed what an indexer leaves: of a
-    row of more than 2048 keys the positions of 2048 of them in any order, of another every key's in order,
-    then -1.
-
-    Weights are normal at fan_in ** -0.5; an fp8 one is in E4M3 at each 128 x 128 block's amax / 448, as a
-    checkpoint's are, its scales then drawn apart (GAIN_SPAN), a linear's with vLLM's padding after each
-    row, the experts' shuffled as vLLM hands them to aiter; a cached KV entry is normal, a cached index key
-    normal at its own power-of-two scale, as the layer writes them. A cache lies in a storage of a block
-    more on either side (_between_blocks), which a call is to leave as it is: a padding row's slot is in
-    the block before.
+    What is the same on every rank is drawn from the seed alone: the step's tensors, the caches, the
+    rotary table, the norms, qkv_a, the indexer's weights, the router and its bias. Each rank draws its own
+    shard of q_b, w_uk_t, w_uv, o_proj and the experts or the dense MLP. The weights are the same in every
+    group.
     """
 
     def generate(self, workload: Workload, seed: int) -> list[dict[str, Any]]:
@@ -97,39 +65,38 @@ class Glm53LayerInitializer(Initializer):
             "n_positions": max(N_POSITIONS, max(kv for step in steps for _, kv in step)),
         }
         n |= {name: value.size for name, value in workload.axes.items() if isinstance(value, FixedValue)}
-        # the weights first, then the steps in turn: every tensor is drawn in this order from the two
-        # generators, and another order gives a seed other groups
+        # The weights first, then the steps in turn. Another order of draws gives a seed other groups.
         draws = _Draws(seed)
         weights = _weights(n, draws, indexes, has_experts)
         span = _router_span(weights) if has_experts else None
         groups = []
         for step in steps:
             inputs = _step_inputs(step, n, draws.shared, handed, span)
-            group = {name: value.to(draws.device) for name, value in inputs.items()} | weights
+            group = inputs | weights
             groups.append({name: group[name] for name in names})
         return groups
 
 
 class _Draws:
-    """The two generators a rank draws its tensors from, and the draws made of them: shared is on the CPU and
-    seeded alike on every rank, own is on the device and seeded by the rank.
+    """The two generators a rank draws its tensors from, both on its device. shared is seeded alike on
+    every rank, and so draws the same values on each. own is seeded by the rank.
     """
 
     def __init__(self, seed: int) -> None:
         self.device = torch.get_default_device()
         rank = torch.distributed.get_rank()
-        self.shared = torch.Generator().manual_seed(seed)  # on the CPU, so the same on every rank
+        self.shared = torch.Generator(device=self.device).manual_seed(seed)  # the same on every rank
         self.own = torch.Generator(device=self.device).manual_seed(seed + 1 + rank)
 
     def normal(self, *shape: int, of: torch.Generator) -> torch.Tensor:
-        return torch.randn(*shape, generator=of, device=of.device).to(self.device)
+        return torch.randn(*shape, generator=of, device=self.device)
 
     def norm_weight(self, size: int, dtype: torch.dtype = torch.bfloat16) -> torch.Tensor:
         return (1 + 0.1 * self.normal(size, of=self.shared)).to(dtype)
 
     def gain(self, shape: torch.Size, of: torch.Generator, most: float) -> torch.Tensor:
-        log2 = most - GAIN_SPAN * torch.rand(shape, generator=of, device=of.device)
-        return torch.pow(2.0, log2).to(self.device)
+        log2 = most - GAIN_SPAN * torch.rand(shape, generator=of, device=self.device)
+        return torch.pow(2.0, log2)
 
     def fp8_weights(
         self, count: int, rows: int, cols: int, of: torch.Generator, most: float = 0.0
@@ -164,8 +131,8 @@ class _Draws:
 
 
 def _between_blocks(cache: torch.Tensor) -> torch.Tensor:
-    """cache [blocks, ...] as it lies in a server's memory, other bytes before it and after it: in a
-    storage that holds a block of zeros on either side.
+    """cache [blocks, ...] in a storage with a block of zeros on either side. A call is to leave those
+    blocks as they are: a padding row's slot, -1, is in the block before.
     """
     whole = torch.zeros(len(cache) + 2, *cache.shape[1:], dtype=cache.dtype, device=cache.device)
     whole[1:-1] = cache
@@ -234,8 +201,8 @@ def _weights(n: dict[str, int], draws: _Draws, indexes: bool, has_experts: bool)
         weights["router_weight"] = (draws.normal(n["routed"], d_model, of=draws.shared) * d_model**-0.5).to(
             torch.bfloat16
         )
-        # centred on 0 and narrow beside the scores' spread: it moves most rows' picks, yet keeps the
-        # routes spread over the experts
+        # Centred on 0 and narrow beside the scores' spread: it changes most rows' picks, yet the routes
+        # stay spread over the experts.
         weights["correction_bias"] = draws.normal(n["routed"], of=draws.shared) * d_model**-0.5
     return weights
 
@@ -244,7 +211,7 @@ def _router_span(weights: dict[str, torch.Tensor]) -> tuple[torch.Tensor, torch.
     """(router, onto): the router's rows as the stream meets them, past post_norm's weight, and what turns
     logits into the stream that has them.
     """
-    router = (weights["router_weight"].float() * weights["post_norm_weight"].float()).cpu()
+    router = weights["router_weight"].float() * weights["post_norm_weight"].float()
     return router, torch.linalg.solve(router @ router.T, router)
 
 
@@ -255,11 +222,13 @@ def _step_inputs(
     handed: bool,
     span: tuple[torch.Tensor, torch.Tensor] | None,
 ) -> dict[str, torch.Tensor]:
-    """What a step gives a layer, on the CPU: its rows' stream, positions, slots and block table, and its
-    lengths or top-k where the layer takes them. span is _router_span's of a layer with experts.
+    """What a step gives a layer, on shared's device: its rows' stream, positions, slots and block table,
+    and its lengths or top-k where the layer takes them. span is _router_span's of a layer with experts.
     """
-    d_model = n["d_model"]
-    rows = len(step)
+    d_model, device = n["d_model"], shared.device
+    # the request of each row, and how many of the request's rows come after it; a padding row is an entry
+    of_row = [(at, max(q, 1) - 1 - j) for at, (q, _) in enumerate(step) for j in range(max(q, 1))]
+    rows = len(of_row)
     # each request's blocks that hold keys; a padding row's keys are the null block's
     used = [-(-kv // BLOCK_SLOTS) if q else 0 for q, kv in step]
     if max(kv for _, kv in step) > min(n["n_positions"], n["max_blocks"] * BLOCK_SLOTS):
@@ -269,51 +238,63 @@ def _step_inputs(
         )
     if sum(used) > n["blocks"] - 1:
         raise ValueError(f"{step}: {sum(used)} blocks, more than the {n['blocks'] - 1} there are")
-    blocks = 1 + torch.randperm(n["blocks"] - 1, generator=shared, device="cpu")  # 0 is vLLM's null block
-    block_table = torch.zeros(rows, n["max_blocks"], dtype=torch.int32, device="cpu")
+    blocks = 1 + torch.randperm(n["blocks"] - 1, generator=shared, device=device)  # 0 is vLLM's null block
+    tables = torch.zeros(len(step), n["max_blocks"], dtype=torch.int32, device=device)
     first = 0
-    for r, count in enumerate(used):
-        block_table[r, :count] = blocks[first : first + count].to(torch.int32)
+    for at, count in enumerate(used):
+        tables[at, :count] = blocks[first : first + count].to(torch.int32)
         first += count
-    positions = torch.tensor([kv - 1 if q else 0 for q, kv in step], device="cpu")
-    of_block = block_table[torch.arange(rows, device="cpu"), positions // BLOCK_SLOTS].long()
+    block_table = tables[[at for at, _ in of_row]]
+    # the keys each row sees: its request's, less the rows' after it; a padding row's are the trace's
+    seq_lens = torch.tensor([step[at][1] - after for at, after in of_row], dtype=torch.int32, device=device)
+    padding = torch.tensor([step[at][0] == 0 for at, _ in of_row], device=device)
+    positions = (seq_lens.long() - 1).masked_fill(padding, 0)
+    of_block = block_table[torch.arange(rows, device=device), positions // BLOCK_SLOTS].long()
     slots = of_block * BLOCK_SLOTS + positions % BLOCK_SLOTS
-    seq_lens = torch.tensor([kv for _, kv in step], dtype=torch.int32, device="cpu")
     inputs = {
         "positions": positions,
-        "slot_mapping": slots.masked_fill(torch.tensor([q == 0 for q, _ in step], device="cpu"), -1),
+        "slot_mapping": slots.masked_fill(padding, -1),
         "block_table": block_table,
         "seq_lens": seq_lens,
     }
     if handed:
-        inputs["topk_indices"] = _handed_on(seq_lens.long(), shared)
+        # of a request of several rows, the rows up to each row: the keys the step writes that it sees
+        writes = [step[at][0] - after if step[at][0] > 1 else 0 for at, after in of_row]
+        inputs["topk_indices"] = _handed_on(seq_lens.long(), writes, shared)
     if span is not None:
         router, onto = span
         experts = torch.stack(
-            [torch.randperm(n["routed"], generator=shared, device="cpu")[:ROUTED] for _ in range(rows)]
+            [torch.randperm(n["routed"], generator=shared, device=device)[:ROUTED] for _ in range(rows)]
         )
         least, most = ROUTE_LOGITS
-        drawn = least + (most - least) * torch.rand(rows, ROUTED, generator=shared, device="cpu")
-        logits = torch.zeros(rows, n["routed"], device="cpu").scatter_(1, experts, drawn)
-        stream = torch.randn(rows, d_model, generator=shared, device="cpu")
+        drawn = least + (most - least) * torch.rand(rows, ROUTED, generator=shared, device=device)
+        logits = torch.zeros(rows, n["routed"], device=device).scatter_(1, experts, drawn)
+        stream = torch.randn(rows, d_model, generator=shared, device=device)
         stream = stream - (stream @ router.T - logits) @ onto
     else:
-        stream = torch.randn(rows, d_model, generator=shared, device="cpu")
+        stream = torch.randn(rows, d_model, generator=shared, device=device)
     inputs["hidden_states"] = stream.to(torch.bfloat16)
     return inputs
 
 
-def _handed_on(seq_lens: torch.Tensor, draw: torch.Generator) -> torch.Tensor:
-    """The top-k an indexer leaves the layers after it, [rows, INDEX_TOPK]: of a row of more keys than
-    INDEX_TOPK, the positions of that many of them, drawn, in the order drawn; of another, every key's
-    position in order, then -1.
+def _handed_on(seq_lens: torch.Tensor, writes: list[int], draw: torch.Generator) -> torch.Tensor:
+    """The top-k an indexer leaves the layers after it, [rows, INDEX_TOPK].
+
+    A row of more keys than INDEX_TOPK gets that many positions, drawn, in the order drawn. Another row
+    gets every key's position in order, then -1. writes is how many of each row's last keys this step
+    writes: 0, but for a row of a request of several rows. Those positions are always handed, the last of
+    the row's, in place of as many drawn.
     """
-    top = torch.full((len(seq_lens), INDEX_TOPK), -1, dtype=torch.int32, device="cpu")
+    top = torch.full((len(seq_lens), INDEX_TOPK), -1, dtype=torch.int32, device=draw.device)
     for r, keys in enumerate(seq_lens.tolist()):
         if keys > INDEX_TOPK:
-            taken = torch.randperm(keys, generator=draw, device="cpu")[:INDEX_TOPK]
+            taken = torch.randperm(keys, generator=draw, device=draw.device)[:INDEX_TOPK]
+            if writes[r]:
+                written = torch.arange(keys - writes[r], keys, device=draw.device)
+                others = taken[~torch.isin(taken, written)]
+                taken = torch.cat([others[: INDEX_TOPK - len(written)], written])
         else:
-            taken = torch.arange(keys, device="cpu")
+            taken = torch.arange(keys, device=draw.device)
         top[r, : len(taken)] = taken.to(torch.int32)
     return top
 
@@ -343,10 +324,10 @@ def _shuffled(weight: torch.Tensor) -> torch.Tensor:
 
 
 def _steps(workload: Workload) -> list[list[tuple[int, int]]]:
-    """The steps the workload is made at, each its requests' (q, kv): every step of its traces, files
-    beside this one. Raises ValueError where a step is none the workload has or none a server hands over:
-    its rows outside the workload's, or a row that is neither a request's, with a key at least, nor a
-    padding row, with one at the most.
+    """Every step of the workload's traces, files beside this one. A step is its requests' (q, kv).
+
+    Raises ValueError for a step whose rows are outside the workload's, and for an entry that is neither a
+    request's (q >= 1, kv >= q) nor a padding row (q == 0, kv <= BLOCK_SLOTS).
     """
     if not workload.traces:
         raise NotImplementedError("how many rows a step has and how many keys each sees, is in a trace")
@@ -362,13 +343,13 @@ def _steps(workload: Workload) -> list[list[tuple[int, int]]]:
         lines = (Path(__file__).parent / trace).read_text().splitlines()
         _, *its_steps = (json.loads(line) for line in lines if line.strip())
         for step in its_steps:
-            if not least <= len(step) <= most:
+            if any(not ((q >= 1 and kv >= q) or (q == 0 and 0 <= kv <= BLOCK_SLOTS)) for q, kv in step):
                 raise ValueError(
-                    f"{trace}: {step}: {len(step)} rows, and the workload's are {least} to {most}"
+                    f"{trace}: {step}: an entry is a request's, [its rows, its keys], a key a row at"
+                    f" least, or a padding row, [0, its keys], {BLOCK_SLOTS} at the most"
                 )
-            if any(not ((q == 1 and kv >= 1) or (q == 0 and kv in (0, 1))) for q, kv in step):
-                raise ValueError(
-                    f"{trace}: {step}: a row is a request's, [1, its keys], or a padding row, [0, 0 or 1]"
-                )
+            rows_of = sum(max(q, 1) for q, _ in step)
+            if not least <= rows_of <= most:
+                raise ValueError(f"{trace}: {step}: {rows_of} rows, and the workload's are {least} to {most}")
             steps.append([(q, kv) for q, kv in step])
     return steps

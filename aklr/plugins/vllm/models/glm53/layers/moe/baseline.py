@@ -39,7 +39,7 @@ class _Glm53MoEBaseline(Baseline):
         top_k: int,
         routed_scaling_factor: float,
     ) -> torch.Tensor:
-        """vLLM's forward on the layer of these sizes, held the experts' tensors by the names vLLM gives
+        """vLLM's forward on the layer of these sizes. held is the experts' tensors by vLLM's names for
         them: w13_weight and w2_weight, and their scales.
         """
         layer, forward = _vllm_moe(
@@ -59,9 +59,9 @@ class _Glm53MoEBaseline(Baseline):
         return forward(layer, hidden_states, already_sequence_parallel)
 
     def profile(self, fn: Callable[..., Any], inputs: dict[str, Any]) -> Performance:
-        """As Baseline's, but the copies share the experts' weights, which are too large to copy, and
-        each has the gate's rows turned by top_k more than the one before: a call routes its tokens to
-        other experts than the calls before it, as a model's layers each read weights of their own.
+        """As Baseline's, with two differences. The copies share the experts' weights, which are too large
+        to copy. Each copy has the gate's rows rolled by top_k more than the one before, so a call routes
+        to other experts than the calls before it, as a model's layers each read weights of their own.
         """
         top_k, experts = inputs["top_k"], inputs["gate_weight"].shape[0]
         copies = [
@@ -166,9 +166,9 @@ class Glm53MoEMxfp4Baseline(_Glm53MoEBaseline):
         )
 
 
-# what vLLM reads of a checkpoint's quantization_config, by the format of the experts' weights: the fp8
-# checkpoint's (zai-org/GLM-5.3), and the Quark MXFP4 one's (amd/GLM-5.3-Quark-MXFP4-AttnFP8), whose experts
-# follow its global config, weights and inputs alike
+# What vLLM reads of a checkpoint's quantization_config, by the format of the experts' weights: the fp8
+# checkpoint's (zai-org/GLM-5.3) and the Quark MXFP4 one's (amd/GLM-5.3-Quark-MXFP4-AttnFP8). The Quark
+# experts follow its global config, weights and inputs alike.
 _FP4 = {
     "dtype": "fp4",
     "qscheme": "per_group",
@@ -224,12 +224,13 @@ def _vllm_moe(
     top_k: int,
     routed_scaling_factor: float,
 ) -> tuple[Any, Any]:
-    """A layer of vLLM's DeepseekV2MoE of these sizes with experts of the format weights, a key of
-    QUANTIZATION, as a GLM-5.3 server builds it on one GPU, and a forward that runs vLLM's own code of the
-    class on it, also where AKLR's plugin has vLLM build its subclass. vLLM reads its settings while the
-    layer is built and at each call: here SETTINGS, set for the process, and a config left as it is but
-    for the tokens of a call. It asks which GPU of the model's the process is: the only one, in a group
-    this sets up where there is none.
+    """A layer of vLLM's DeepseekV2MoE of these sizes, as a GLM-5.3 server builds it on one GPU, and a
+    forward that runs vLLM's own code of the class on it, also where AKLR's plugin has vLLM build its
+    subclass. weights is the experts' format, a key of QUANTIZATION.
+
+    vLLM reads its settings while the layer is built and at each call. So SETTINGS are set for the process,
+    and the config is a default one but for the tokens of a call. vLLM also asks which GPU of the model's
+    the process is: where there is no group, one of a single GPU is set up.
     """
     os.environ.update(SETTINGS)
     # on use: AKLR also loads without vLLM
@@ -293,9 +294,9 @@ def _vllm_moe(
         finally:
             torch.set_default_dtype(default)
             vllm_config.model_config = None
-        # what vLLM's loader has the experts do once the weights are in: they become the GPU's dtype (fp8
-        # e4m3fnuz, or two fp4 a byte), shuffled and marked, and the layer picks its kernel. The weights
-        # are a call's, given already so
+        # What vLLM's loader has the experts do once the weights are in: they take the GPU's dtype (fp8
+        # e4m3fnuz, or two fp4 a byte), are shuffled and marked, and the layer picks its kernel. The
+        # weights themselves are a call's, given already processed.
         experts = layer.experts.routed_experts
         experts.w13_weight.data.zero_()
         experts.w2_weight.data.zero_()

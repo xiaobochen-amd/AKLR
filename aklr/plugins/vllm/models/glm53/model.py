@@ -2,11 +2,12 @@
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
 """GLM-5.3 as AKLR builds it on AMD GPUs: the model vLLM registers, the model inside it and its decoder
-layers. The model and a decoder layer are built as vLLM 0.35.0 builds them
-(vllm/models/deepseek_v32/amd/model.py), but for the parts AKLR has a class of its own for. Such a part is
-AKLR's in a server whose config the class is written for, and vLLM's in any other. In a server started with
---monokernel the model hands its decode steps to its mono kernel (mono/spec.py). What is not written here
-is vLLM's: the other forwards and the loading of the weights.
+layers.
+
+They are built as vLLM 0.35.0 builds them (vllm/models/deepseek_v32/amd/model.py), but for the parts AKLR
+has a class of its own for. Such a part is AKLR's in a server the class supports, and vLLM's in any other.
+With --monokernel the model hands its decode steps to its mono kernel (mono/spec.py). The rest is vLLM's:
+the other forwards and the loading of the weights.
 """
 
 from collections import Counter
@@ -38,8 +39,8 @@ from aklr.plugins.vllm.models import vllm_model
 from aklr.plugins.vllm.models.glm53.layers.moe.layer import AklrGlm53MoEFp8, AklrGlm53MoEMxfp4
 from aklr.plugins.vllm.models.glm53.mono import spec as mono_spec
 
-# AKLR's MoEs, a format of the experts' weights each: a server is built with the first that has no reason
-# against its config, else with vLLM's
+# AKLR's MoEs, one for each format of the experts' weights. A server is built with the first that has no
+# reason against its config, else with vLLM's.
 MOES = (AklrGlm53MoEFp8, AklrGlm53MoEMxfp4)
 
 
@@ -111,12 +112,11 @@ class AklrGlm53DecoderLayer(DeepseekV32DecoderLayer):  # type: ignore[misc]  # v
 
 
 class AklrGlm53Model(DeepseekV32Model):  # type: ignore[misc]  # vLLM's class
-    """The model inside: the embedding, the decoder layers and the final norm. Its loading of the weights
-    is vLLM's, and its forward but for the steps it hands to its mono kernel.
+    """The model inside: the embedding, the decoder layers and the final norm.
 
-    vLLM has no entry for a plugin's mono kernel, as sglang has, so in a server started with --monokernel
-    this does what that entry does with a spec (mono/spec.py): it does not start a server the mono kernel
-    cannot run, has the mono kernel built once the weights are loaded, and hands it the steps it supports.
+    vLLM has no entry for a plugin's mono kernel, as sglang has. So with --monokernel this class does that
+    entry's work (mono/spec.py): it refuses a server the mono kernel cannot run, has the mono kernel built
+    once the weights are loaded, and hands it the steps it supports.
     """
 
     def __init__(self, *, vllm_config: VllmConfig, prefix: str = "") -> None:
@@ -176,7 +176,7 @@ class AklrGlm53Model(DeepseekV32Model):  # type: ignore[misc]  # vLLM's class
         self.num_redundant_experts = vllm_config.parallel_config.eplb_config.num_redundant_experts
 
         self.monokernel = vllm_config.kernel_config.monokernel  # --monokernel
-        # what runs the mono kernel's steps, once the weights are loaded
+        # set once the weights are loaded (process_weights_after_loading)
         self.mono: mono_spec.MonoRunner | None = None
         if self.monokernel:
             reasons = mono_spec.config_disable_reasons(vllm_config)
@@ -201,8 +201,8 @@ class AklrGlm53Model(DeepseekV32Model):  # type: ignore[misc]  # vLLM's class
         return super().forward(input_ids, positions, intermediate_tensors, inputs_embeds)
 
     def _log_what_is_built(self, vllm_config: VllmConfig) -> None:
-        """For a server's log: each part left to vLLM and why, then what of AKLR's stands in the model
-        built, the classes of custom_ops/ and pluggable_layers/ among it.
+        """Logs each part left to vLLM and why, then the AKLR classes in the model built, those of
+        custom_ops/ and pluggable_layers/ among them.
         """
         if all(moe.config_disable_reasons(vllm_config) for moe in MOES):
             for moe in MOES:
@@ -220,7 +220,7 @@ class AklrGlm53Model(DeepseekV32Model):  # type: ignore[misc]  # vLLM's class
         logger.info("%s is built with %s", type(self).__name__, built)
 
 
-# GLM-5.2 has the architecture too, and so is built of the same class
+# GLM-5.2 has the same architecture, so it is built of this class too.
 @vllm_model(architecture="GlmMoeDsaForCausalLM", version="==0.35.0")
 class AklrGlm53ForCausalLM(DeepseekV32ForCausalLM):  # type: ignore[misc]  # vLLM's class
     """What vLLM builds for the architecture GlmMoeDsaForCausalLM."""

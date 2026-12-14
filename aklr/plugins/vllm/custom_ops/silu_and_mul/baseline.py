@@ -25,9 +25,9 @@ class SiluAndMulBaseline(Baseline):
 
 @functools.cache
 def _vllm_silu_and_mul() -> tuple[Any, Any]:
-    """An object of vLLM's SiluAndMul, and vLLM's forward of the class: called on the object it runs
-    vLLM's own code, also where AKLR's plugin has vLLM build its subclass. Made once a process: building it
-    compiles. vLLM reads its settings while the object is built, here those of a config left as it is.
+    """An object of vLLM's SiluAndMul, and vLLM's forward of the class, which runs vLLM's own code on the
+    object also where AKLR's plugin has vLLM build its subclass. Made once a process: building it compiles.
+    It is built under a default config.
     """
     # on use: AKLR also loads without vLLM
     from vllm.config import VllmConfig, set_current_vllm_config

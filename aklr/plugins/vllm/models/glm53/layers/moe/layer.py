@@ -24,8 +24,7 @@ from aklr.plugins.vllm.models.glm53.server_config import (
 )
 
 TP_SIZES = (8,)
-# how GLM-5.3 routes, of the model's config.json: one group of experts scored by sigmoid in float32, picked
-# with the correction bias, their weights normalized, and one shared expert
+# How GLM-5.3 routes, as its config.json has it.
 ROUTING = {
     "scoring_func": "sigmoid",
     "topk_method": "noaux_tc",
@@ -39,15 +38,15 @@ ROUTING = {
 
 class AklrGlm53MoE(DeepseekV2MoE):  # type: ignore[misc]  # vLLM's class, not installed where lint runs
     """What AKLR's MoEs of a decoder layer share. A subclass is the MoE for one format of the experts'
-    weights, and the one built into a model; it says what else it asks of a server, the parallel settings
-    among it.
+    weights, and the one built into a model.
     """
 
     @classmethod
     def config_disable_reasons(cls, vllm_config: Any) -> list[str]:
-        """Why a server of this config is not one this class is written for, such as "the model's n_group
-        is 2, not 1"; empty for one that is. A server given any reason is built with vLLM's MoE. Here, that
-        the model does not route as GLM-5.3 does; a subclass adds its own.
+        """Reasons why this class does not support a server of this config, such as "the model's n_group
+        is 2, not 1". With any, the server is built with vLLM's MoE.
+
+        Here: the model does not route as GLM-5.3 does. A subclass adds its own.
         """
         config = vllm_config.model_config.hf_config
         return [
@@ -87,9 +86,7 @@ class AklrGlm53MoEFp8(AklrGlm53MoE):
 
     @classmethod
     def config_disable_reasons(cls, vllm_config: Any) -> list[str]:
-        """The parallel settings, the weights' format, the GPU and vLLM's settings the operator's definition
-        has, then the base's.
-        """
+        """Adds the parallel settings, the weights' format, the GPU and vLLM's settings for aiter."""
         reasons = _parallel_disable_reasons(vllm_config) + fp8_weights_disable_reasons(vllm_config)
         if not current_platform.is_fp8_fnuz():
             reasons.append("the GPU's fp8 is not e4m3fnuz")
@@ -126,9 +123,7 @@ class AklrGlm53MoEMxfp4(AklrGlm53MoE):
 
     @classmethod
     def config_disable_reasons(cls, vllm_config: Any) -> list[str]:
-        """The parallel settings, the experts' format, the GPU and vLLM's settings the operator's definition
-        has, then the base's.
-        """
+        """Adds the parallel settings, the experts' format, the GPU and vLLM's settings for aiter."""
         quant = vllm_config.quant_config
         reasons = _parallel_disable_reasons(vllm_config)
         if quant is None:
@@ -136,7 +131,7 @@ class AklrGlm53MoEMxfp4(AklrGlm53MoE):
         elif quant.get_name() != "quark":
             reasons.append(f"the weights are {quant.get_name()}, a Quark MXFP4 checkpoint is required")
         else:
-            # what vLLM takes the experts of a MoE layer to be; a checkpoint has one format for them all
+            # The format vLLM takes the first MoE layer's experts to be. A checkpoint has one for them all.
             first = vllm_config.model_config.hf_config.first_k_dense_replace
             weight, inputs, _ = quant.get_quant_method_target(
                 f"model.layers.{first}.mlp.experts", RoutedExperts
@@ -151,7 +146,7 @@ class AklrGlm53MoEMxfp4(AklrGlm53MoE):
 
 
 def _parallel_disable_reasons(vllm_config: Any) -> list[str]:
-    """Of the parallel settings both formats' MoEs are written for so far."""
+    """Reasons from the parallel settings, the same for both formats."""
     reasons = tensor_parallel_disable_reasons(vllm_config, TP_SIZES)
     reasons += expert_parallel_disable_reasons(vllm_config)
     if vllm_config.parallel_config.use_sequence_parallel_moe:
@@ -160,7 +155,7 @@ def _parallel_disable_reasons(vllm_config: Any) -> list[str]:
 
 
 def _aiter_disable_reasons() -> list[str]:
-    """Of vLLM's settings for aiter both formats' MoEs are written for so far."""
+    """Reasons from vLLM's settings for aiter, the same for both formats."""
     if not rocm_aiter_ops.is_fused_moe_enabled():
         return ["aiter's fused MoE is off, VLLM_ROCM_USE_AITER=1 is required"]
     if not rocm_aiter_ops.is_fusion_moe_shared_experts_enabled():

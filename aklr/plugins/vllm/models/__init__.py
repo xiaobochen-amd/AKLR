@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
-"""Models AKLR has a model class of its own for, which vLLM builds in place of its own for the model's
-architecture (ModelRegistry.register_model). Each model has a directory here: its model.py holds the class,
-a subclass of vLLM's, declared with vllm_model above the class. This module imports each model.py, keeps
-what is declared for the vLLM installed, and registers it.
+"""The models AKLR has a class of its own for, which vLLM builds in place of its own for the model's
+architecture (ModelRegistry.register_model). Each model has a directory here. Its model.py holds the
+class, a subclass of vLLM's, declared with vllm_model.
 """
 
 import importlib
@@ -31,7 +30,7 @@ class VllmModel:
 
     @property
     def path(self) -> str:
-        """Its class as vLLM is given it, and imports it."""
+        """The class as "module:name", which vLLM is given and imports it by."""
         return f"{self.cls.__module__}:{self.cls.__name__}"
 
 
@@ -39,8 +38,8 @@ _declared: list[VllmModel] = []
 
 
 def vllm_model(*, architecture: str, version: str) -> Callable[[T], T]:
-    """Above a model class in its model.py: declares that it takes the place of vLLM's for the
-    architecture, in these versions of vLLM. The class is left as it is.
+    """A class decorator for model.py: declares that the class takes the place of vLLM's for the
+    architecture, in these versions of vLLM.
     """
 
     def declare(cls: T) -> T:
@@ -51,9 +50,8 @@ def vllm_model(*, architecture: str, version: str) -> Callable[[T], T]:
 
 
 def declared_models() -> list[VllmModel]:
-    """The models declared in the directories here, each in its model.py, which is imported for it; one
-    declared elsewhere is not among them. A model.py that declares none is told, as one does whose classes
-    are each defined under its vLLM.
+    """The models declared in the model.py of each directory here. One declared elsewhere is not among
+    them. A model.py that declares none for the vLLM installed is logged.
     """
     found: list[VllmModel] = []
     for module in pkgutil.iter_modules(__path__, f"{__name__}."):
@@ -61,18 +59,20 @@ def declared_models() -> list[VllmModel]:
         if not module.ispkg or importlib.util.find_spec(name) is None:
             continue
         importlib.import_module(name)
-        its = [model for model in _declared if model.cls.__module__ == name]
-        if not its:
+        declared_here = [model for model in _declared if model.cls.__module__ == name]
+        if not declared_here:
             logger.info("%s is not served: it declares no class with vllm %s", name, version("vllm"))
-        found += its
+        found += declared_here
     return found
 
 
 def register() -> None:
-    """Registers with vLLM the class of each model declared, for the vLLM installed; a class for another
-    vLLM is left out. Raises, and none is registered: a model.py that does not import, an architecture two
-    declare, one vLLM has no model of, and an architecture another plugin has a class registered for.
-    Nothing with AKLR_PLUGIN or AKLR_PLUGIN_VLLM at 0. Registering again changes nothing.
+    """Registers with vLLM the class of each model declared. A class for another vLLM than the one
+    installed is left out. Nothing with AKLR_PLUGIN=0 or AKLR_PLUGIN_VLLM=0.
+
+    Raises, and nothing is registered, for: a model.py that does not import, an architecture two classes
+    name, an architecture vLLM has no model of, an architecture another plugin has registered. Registering
+    again changes nothing.
     """
     if not (env_flag("AKLR_PLUGIN") and env_flag("AKLR_PLUGIN_VLLM")):
         return
@@ -91,7 +91,7 @@ def register() -> None:
         if model.architecture not in ModelRegistry.get_supported_archs():
             raise ValueError(f"{model.path}: vLLM has no model of architecture {model.architecture}")
         registered = ModelRegistry.models[model.architecture]
-        # vLLM's own class is registered by its module, as AKLR's is; a plugin's may be by the class
+        # vLLM's own class is registered by its module's name, as AKLR's is. A plugin's may be a class.
         module = getattr(registered, "module_name", "")
         if not (module.startswith("vllm.") or module == model.cls.__module__):
             raise ValueError(

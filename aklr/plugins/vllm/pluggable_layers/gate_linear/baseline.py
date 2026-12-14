@@ -39,9 +39,11 @@ def _vllm_gate_linear(
     shape: torch.Size, dtype: torch.dtype, out_dtype: torch.dtype, return_bias: bool
 ) -> tuple[Any, Any]:
     """A layer of vLLM's GateLinear without a bias, its weight of this shape and dtype, and vLLM's forward
-    of the class: called on the layer it runs vLLM's own code, also where AKLR's plugin has vLLM build its
-    subclass. vLLM reads its settings while the layer is built, here those of a config left as it is, and
-    asks which GPU of the model's the process is: the only one, in a group this sets up where there is none.
+    of the class, which runs vLLM's own code on the layer also where AKLR's plugin has vLLM build its
+    subclass.
+
+    It is built under a default config. vLLM asks which GPU of the model's the process is: where there is
+    no group, one of a single GPU is set up.
     """
     # on use: AKLR also loads without vLLM
     from vllm.config import VllmConfig, set_current_vllm_config

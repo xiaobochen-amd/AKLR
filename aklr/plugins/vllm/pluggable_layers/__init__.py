@@ -1,11 +1,10 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
-"""vLLM's PluggableLayers that AKLR serves: the layer classes of vllm/model_executor/layers/ that any model
-uses, such as GateLinear. Each has a directory here. Its operator.py holds the Operator, which knows
-nothing of vLLM; its pluggable_layer.py holds a subclass of vLLM's class whose forward is the Operator's
-function, declared with vllm_pluggable_layer above the class. This module gathers the declarations and has
-oot register them.
+"""vLLM's PluggableLayers that AKLR serves, such as GateLinear. Each has a directory here:
+- operator.py holds the Operator, which knows nothing of vLLM;
+- pluggable_layer.py holds a subclass of vLLM's class whose forward is the Operator's function, declared
+  with vllm_pluggable_layer.
 """
 
 from collections.abc import Callable
@@ -19,9 +18,8 @@ _declared: list[OotClass] = []
 
 
 def vllm_pluggable_layer(*, target: str, version: str) -> Callable[[T], T]:
-    """Above a subclass of one of vLLM's PluggableLayers in its pluggable_layer.py: declares that it takes
-    the place of target, vLLM's class by its name, in these versions of vLLM. The subclass is left as it
-    is.
+    """A class decorator for pluggable_layer.py: declares that the class takes the place of vLLM's class
+    named target, in these versions of vLLM.
     """
 
     def declare(cls: T) -> T:
@@ -32,9 +30,8 @@ def vllm_pluggable_layer(*, target: str, version: str) -> Callable[[T], T]:
 
 
 def register() -> None:
-    """Has vLLM create the subclass declared in each directory here wherever it creates the class the
-    subclass names (PluggableLayer.register_oot): a call of its forward runs the kernel AKLR picks for it,
-    and vLLM's own forward where AKLR has none. Nothing with AKLR_PLUGIN or AKLR_PLUGIN_VLLM at 0.
+    """Registers the subclasses declared with vLLM (PluggableLayer.register_oot). Nothing with
+    AKLR_PLUGIN=0 or AKLR_PLUGIN_VLLM=0.
     """
     if not (env_flag("AKLR_PLUGIN") and env_flag("AKLR_PLUGIN_VLLM")):
         return

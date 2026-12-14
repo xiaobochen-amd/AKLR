@@ -1,17 +1,20 @@
 {
-  "kernel": "754fa9ed",
+  "kernel": "d89a462a",
   "arch": "gfx950",
   "machine": "MI355X",
   "seed": 0,
   "repeats": 3,
   "hashes": {
-    "kernel": "e092e55d4e882b9c8f429d5eaa7dbfcd936c00de7e0c7d60400409918ffd448b",
-    "traces": {"traces/glm53.decode.jsonl": "187e5c29ce12908727d9baf7919de176363fab5a7f080527b057100d72432bee"}
+    "kernel": "678c33181756af3d02a6653eed6197ee88cc8e2103c3ef6f4f9aa66eb905dbed",
+    "traces": {
+      "traces/glm53.decode.jsonl": "187e5c29ce12908727d9baf7919de176363fab5a7f080527b057100d72432bee",
+      "traces/glm53.verify.jsonl": "615172347a5703ce24a11e214b3a566b401c9caaee96bb02a5362f72dd3de6af"
+    }
   },
   "results": [
     {
       "workload": {
-        "operator": "vllm.glm53_moe_index_layer@1",
+        "operator": "vllm.glm53_dense_index_layer@1",
         "axes": {
           "rows": {"range": [1, 16]},
           "d_model": {"fixed": 6144},
@@ -39,12 +42,10 @@
           "index_q_rows": {"fixed": 4096},
           "index_q_blocks": {"fixed": 32},
           "index_k_rows": {"fixed": 160},
-          "routed": {"fixed": 256},
-          "experts": {"fixed": 257},
-          "gate_up_rows": {"fixed": 512},
-          "gate_up_blocks": {"fixed": 4},
-          "d_inter": {"fixed": 256},
-          "d_inter_blocks": {"fixed": 2},
+          "gate_up_rows": {"fixed": 3072},
+          "gate_up_blocks": {"fixed": 24},
+          "d_inter": {"fixed": 1536},
+          "d_inter_blocks": {"fixed": 12},
           "ranks": {"fixed": 8}
         },
         "inputs": {
@@ -73,21 +74,25 @@
           "wk_weights_proj_weight": {"tensor": {"dtype": "bfloat16"}},
           "k_norm_weight": {"tensor": {"dtype": "float32"}},
           "k_norm_bias": {"tensor": {"dtype": "float32"}},
-          "router_weight": {"tensor": {"dtype": "bfloat16"}},
-          "correction_bias": {"tensor": {"dtype": "float32"}},
-          "w13_weight": {"tensor": {"dtype": "float8_e4m3fn"}},
-          "w13_scale": {"tensor": {"dtype": "float32"}},
-          "w2_weight": {"tensor": {"dtype": "float8_e4m3fn"}},
-          "w2_scale": {"tensor": {"dtype": "float32"}}
+          "gate_up_weight": {"tensor": {"dtype": "float8_e4m3fn"}},
+          "gate_up_scale": {"tensor": {"dtype": "float32"}},
+          "down_weight": {"tensor": {"dtype": "float8_e4m3fn"}},
+          "down_scale": {"tensor": {"dtype": "float32"}}
         },
-        "traces": ["traces/glm53.decode.jsonl"]
+        "traces": ["traces/glm53.decode.jsonl", "traces/glm53.verify.jsonl"]
       },
       "tasks": [
         {"task": "static_check", "passed": true, "metrics": {}},
-        {"task": "correctness", "passed": true, "baseline_passed": true, "metrics": {}},
+        {
+          "task": "correctness",
+          "passed": true,
+          "baseline_passed": false,
+          "metrics": {},
+          "reason": "rank 0: group 85: the baseline's kv_cache: 1 against ToleranceCriterion(atol=0.0625, rtol=0.25); group 100: the baseline's kv_cache: 2 against ToleranceCriterion(atol=0.0625, rtol=0.25); group 105: the baseline's kv_cache: 1 against ToleranceCriterion(atol=0.0625, rtol=0.25); rank 1: group 100: the baseline's kv_cache: 1 against ToleranceCriterion(atol=0.0625, rtol=0.25); rank 2: group 85: the baseline's kv_cache: 1 against ToleranceCriterion(atol=0.0625, rtol=0.25); group 100: the baseline's kv_cache: 2 against ToleranceCriterion(atol=0.0625, rtol=0.25); group 105: the baseline's kv_cache: 1 against ToleranceCriterion(atol=0.0625, rtol=0.25); rank 3: group 85: the baseline's kv_cache: 1 against ToleranceCriterion(atol=0.0625, rtol=0.25); group 100: the baseline's kv_cache: 2 against ToleranceCriterion(atol=0.0625, rtol=0.25); group 105: the baseline's kv_cache: 1 against ToleranceCriterion(atol=0.0625, rtol=0.25); rank 4: group 100: the baseline's kv_cache: 2 against ToleranceCriterion(atol=0.0625, rtol=0.25); group 105: the baseline's kv_cache: 1 against ToleranceCriterion(atol=0.0625, rtol=0.25); rank 5: group 85: the baseline's kv_cache: 1 against ToleranceCriterion(atol=0.0625, rtol=0.25); group 100: the baseline's kv_cache: 2 against ToleranceCriterion(atol=0.0625, rtol=0.25); group 105: the baseline's kv_cache: 1 against ToleranceCriterion(atol=0.0625, rtol=0.25); rank 6: group 100: the baseline's kv_cache: 2 against ToleranceCriterion(atol=0.0625, rtol=0.25); rank 7: group 100: the baseline's kv_cache: 2 against ToleranceCriterion(atol=0.0625, rtol=0.25); group 105: the baseline's kv_cache: 1 against ToleranceCriterion(atol=0.0625, rtol=0.25)"
+        },
         {"task": "cudagraph", "passed": true, "metrics": {}},
         {"task": "torch_compile", "passed": true, "metrics": {}},
-        {"task": "performance", "passed": null, "metrics": {"kernel_ms": 0.1147, "baseline_ms": 0.2331}}
+        {"task": "performance", "passed": null, "metrics": {"kernel_ms": 0.1175, "baseline_ms": 0.2061}}
       ]
     }
   ]

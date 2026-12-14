@@ -570,3 +570,92 @@ def test_with_monokernel_the_mono_kernel_is_built_after_the_weights_and_handed_t
     assert inner(ids, positions) == ("the mono kernel's", ids, positions, None, None)
     ids, positions = torch.zeros(5, dtype=torch.int32), torch.arange(5)
     assert inner(ids, positions) == ("vLLM's", ids, positions, None, None)
+
+
+# a server the mono kernel runs, on gfx950; graphs and compilation are names of vLLM's CUDAGraphMode and
+# CompilationMode
+MONO_SERVER = {
+    "gfx950": True,
+    "tp": 8,
+    "pp": 1,
+    "dp": 1,
+    "ep": False,
+    "quantization": "fp8",
+    "block": [128, 128],
+    "kv_cache": "fp8_e4m3",
+    "speculative": None,
+    "compilation": "VLLM_COMPILE",
+    "graphs": "FULL_AND_PIECEWISE",
+    "ubatching": False,
+    "sleep_mode": False,
+    "cpu_offload_gb": 0,
+    "offload_group_size": 0,
+    "weight_transfer": None,
+}
+
+
+@pytest.mark.parametrize(
+    ("server", "reasons"),
+    [
+        ({}, []),
+        ({"speculative": "mtp"}, []),
+        ({"graphs": "FULL_DECODE_ONLY"}, []),
+        ({"graphs": "NONE"}, []),
+        ({"graphs": None}, []),
+        ({"compilation": "NONE"}, []),
+        ({"gfx950": False}, ["the GPU is not gfx950"]),
+        ({"tp": 4}, ["tensor parallel size 4 is not 8"]),
+        ({"pp": 2}, ["pipeline parallel is on"]),
+        ({"dp": 2}, ["data parallel is on"]),
+        ({"ep": True}, ["expert parallel is on"]),
+        ({"quantization": None}, ["the weights are not quantized, fp8 is required"]),
+        ({"block": None}, ["the fp8 weights' block size is None, not [128, 128]"]),
+        ({"kv_cache": "auto"}, ["the KV cache is auto, not fp8_e4m3 (--kv-cache-dtype fp8_e4m3)"]),
+        ({"speculative": "ngram"}, ["speculative decoding is ngram, not mtp"]),
+        ({"compilation": "STOCK_TORCH_COMPILE"}, ["the model's forward is compiled by torch.compile"]),
+        ({"graphs": "PIECEWISE"}, ["the CUDA graphs of decode steps are PIECEWISE, not FULL"]),
+        ({"ubatching": True}, ["dual-batch overlap is on"]),
+        ({"sleep_mode": True}, ["sleep mode is on"]),
+        ({"cpu_offload_gb": 4}, ["weights are offloaded to the CPU"]),
+        ({"offload_group_size": 2}, ["weights are offloaded to the CPU"]),
+        ({"weight_transfer": object()}, ["weight updates are on"]),
+        (
+            {"tp": 1, "kv_cache": "auto", "graphs": "PIECEWISE", "sleep_mode": True},
+            ["tensor parallel size 1", "the KV cache is auto", "the CUDA graphs of", "sleep mode is on"],
+        ),
+    ],
+)
+def test_what_the_mono_kernel_asks_of_a_server(monkeypatch, server, reasons):
+    from vllm.config import CompilationMode
+    from vllm.config.compilation import CUDAGraphMode
+
+    from aklr.plugins.vllm.models.glm53.mono import spec
+
+    server = MONO_SERVER | server
+    quantization, block, method = server["quantization"], server["block"], server["speculative"]
+    config = SimpleNamespace(
+        parallel_config=SimpleNamespace(
+            tensor_parallel_size=server["tp"],
+            pipeline_parallel_size=server["pp"],
+            data_parallel_size=server["dp"],
+            enable_expert_parallel=server["ep"],
+            use_ubatching=server["ubatching"],
+        ),
+        quant_config=quantization and SimpleNamespace(get_name=lambda: quantization, weight_block_size=block),
+        cache_config=SimpleNamespace(cache_dtype=server["kv_cache"]),
+        speculative_config=method and SimpleNamespace(method=method),
+        compilation_config=SimpleNamespace(
+            mode=CompilationMode[server["compilation"]],
+            cudagraph_mode=server["graphs"] and CUDAGraphMode[server["graphs"]],
+        ),
+        model_config=SimpleNamespace(enable_sleep_mode=server["sleep_mode"]),
+        offload_config=SimpleNamespace(
+            uva=SimpleNamespace(cpu_offload_gb=server["cpu_offload_gb"]),
+            prefetch=SimpleNamespace(offload_group_size=server["offload_group_size"]),
+        ),
+        weight_transfer_config=server["weight_transfer"],
+    )
+    monkeypatch.setattr(spec, "on_gfx950", lambda: server["gfx950"])
+    told = spec.config_disable_reasons(config)
+    assert len(told) == len(reasons)
+    assert all(line.startswith(start) for line, start in zip(told, reasons, strict=True))

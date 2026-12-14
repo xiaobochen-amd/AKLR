@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
-"""The right answer of GLM-5.3's three kinds of decoder layer, and the constants their baseline, initializer
-and operators share. A layer is the attention, then an MLP: the indexer before the attention where the layer
-selects its own KV (index_scores, top_positions), the experts or the dense MLP after it (moe, dense_mlp).
+"""The Reference of GLM-5.3's three kinds of decoder layer, and the constants this package shares.
+
+A layer is the attention, then an MLP. A layer that selects its own KV runs the indexer first
+(index_scores, top_positions). The MLP is the experts (moe) or the dense one (dense_mlp).
 """
 
 from typing import Any
@@ -31,9 +32,42 @@ INDEX_TOPK = 2048
 ROUTED = 8  # routed experts a row
 ROUTED_SCALE = 2.5  # routed_scaling_factor
 AMAX_FLOOR = 1e-4  # of the amax an index key's and an index head's scale is from
-# The index scores two right kernels may order either way, as a share of the row's largest |score|: a sum
-# in another order moves a value's E4M3 by a step (6 to 12% of it), and a head's dot product by percents.
+# Two right kernels may order index scores this close either way. A share of the row's largest |score|.
+# A sum in another order moves an E4M3 value by a step (6 to 12% of it), and a head's dot product by percents.
 SWAP_WIDTH = 2**-4
+KV_CACHE_DTYPE = "fp8_e4m3"  # vLLM's name for the KV cache's dtype (--kv-cache-dtype)
+ROPE_BASE = 8000000.0  # GLM-5.3's rope_theta
+# Where vLLM's DeepseekV32DecoderLayer holds each weight of a call, and the rotary table.
+HELD = {
+    "input_norm_weight": "input_layernorm.weight",
+    "qkv_a_weight": "self_attn.fused_qkv_a_proj.weight",
+    "qkv_a_scale": "self_attn.fused_qkv_a_proj.weight_scale_inv",
+    "q_a_norm_weight": "self_attn.q_a_layernorm.weight",
+    "kv_a_norm_weight": "self_attn.kv_a_layernorm.weight",
+    "q_b_weight": "self_attn.q_b_proj.weight",
+    "q_b_scale": "self_attn.q_b_proj.weight_scale_inv",
+    "w_uk_t": "self_attn.W_UK_T",
+    "w_uv": "self_attn.W_UV",
+    "o_weight": "self_attn.o_proj.weight",
+    "o_scale": "self_attn.o_proj.weight_scale_inv",
+    "post_norm_weight": "post_attention_layernorm.weight",
+    "wq_b_weight": "self_attn.indexer.wq_b.weight",
+    "wq_b_scale": "self_attn.indexer.wq_b.weight_scale_inv",
+    "wk_weights_proj_weight": "self_attn.indexer.wk_weights_proj.weight",
+    "k_norm_weight": "self_attn.indexer.k_norm.weight",
+    "k_norm_bias": "self_attn.indexer.k_norm.bias",
+    "gate_up_weight": "mlp.gate_up_proj.weight",
+    "gate_up_scale": "mlp.gate_up_proj.weight_scale_inv",
+    "down_weight": "mlp.down_proj.weight",
+    "down_scale": "mlp.down_proj.weight_scale_inv",
+    "router_weight": "mlp.gate.weight",
+    "correction_bias": "mlp.gate.e_score_correction_bias",
+    "w13_weight": "mlp.experts.routed_experts.w13_weight",
+    "w13_scale": "mlp.experts.routed_experts.w13_weight_scale_inv",
+    "w2_weight": "mlp.experts.routed_experts.w2_weight",
+    "w2_scale": "mlp.experts.routed_experts.w2_weight_scale_inv",
+    "cos_sin_cache": "self_attn.rotary_emb.cos_sin_cache",
+}
 
 
 def bf16(t: torch.Tensor) -> torch.Tensor:
@@ -144,11 +178,12 @@ def turns(c: dict[str, Any]) -> tuple[torch.Tensor, torch.Tensor]:
 
 
 def index_scores(c: dict[str, Any], x: torch.Tensor, q_lora: torch.Tensor) -> torch.Tensor:
-    """[rows, positions]: every row's key written to index_k_cache at its slot, a padding row's not, then
-    each row's index score of the key at each position of its request, -inf from its seq_lens on. As vLLM's
-    fused_norm_rope,
-    fused_q and its paged MQA logits compute them: wk and weights_proj one bf16 GEMM, k_norm and the
-    rotation of the first 64 values in fp32, a power-of-two scale for a key and for each head of the query.
+    """Index scores [rows, positions]: each row against the key at each position of its request.
+
+    First writes each row's key into index_k_cache at its slot; a padding row writes none. Positions from
+    a row's seq_lens on score -inf. Computed as vLLM's fused_norm_rope, fused_q and paged MQA logits do:
+    wk and weights_proj are one bf16 GEMM, k_norm and the rotation of the first 64 values are fp32, and a
+    key and each head of the query get a power-of-two scale.
     """
     cos, sin = turns(c)
     cache = c["index_k_cache"].flatten(1)
@@ -210,10 +245,10 @@ def group_sum(own: torch.Tensor) -> torch.Tensor:
 def attention(
     c: dict[str, Any], q_lora: torch.Tensor, latent: torch.Tensor, k_pe: torch.Tensor, top: torch.Tensor
 ) -> torch.Tensor:
-    """This rank's attention output on the positions top, before the group's sum: each row's KV entry
-    written, a padding row's not, then MLA over the entries listed, the query and the entries in E4M3 as
-    vLLM holds them, the
-    absorbing products in bf16, the sums in fp32.
+    """This rank's attention output on the positions top, before the group's sum.
+
+    First writes each row's KV entry; a padding row writes none. Then MLA over the entries listed: the
+    query and the entries in E4M3 as vLLM holds them, the absorbing products in bf16, the sums in fp32.
     """
     heads, nope_dim, kv_lora_rank = c["w_uk_t"].shape
     cos, sin = turns(c)
@@ -292,41 +327,34 @@ def layer(c: dict[str, Any]) -> tuple[torch.Tensor, torch.Tensor]:
 
 
 class _LayerReference(DistReference):
-    """A layer by its math, each tensor vLLM holds in bf16 rounded to bf16, each fp8 GEMM's input quantized
-    as vLLM quantizes it, the sums in fp32: input norm; qkv_a; the KV entry written and MLA over the row's
-    positions; the group's sum added to the stream; the MLP on the normalized stream; the group's sum
-    added.
+    """A layer by its math: a tensor vLLM holds in bf16 is rounded to bf16, an fp8 GEMM's input is
+    quantized as vLLM quantizes it, and the sums are fp32.
 
-    A kernel sums in another order, so a KV entry is held to an E4M3 step or two, and layer_out to an SNR
-    of what the layer adds to the stream (check). The layer rounds to E4M3, 3 bits of mantissa, several
-    times on the way, and each rounding turns a last-bit difference before it into a whole step for some
-    values.
+    A kernel sums in another order, so its outputs are compared within a tolerance (check).
     """
 
+    # The layer rounds to E4M3, 3 bits of mantissa, several times. Each rounding turns a last-bit
+    # difference before it into a whole step for some values.
     ADDED = SNRCriterion(min_db=20)
     criteria = {
-        # of layer_out - hidden_states, in fp32 (check); under bf16 for a layer_out that is not as defined,
-        # which check leaves as it is, to be told wrong by its shape or dtype
+        # Of layer_out - hidden_states, in fp32 (check). The bf16 entry is for a layer_out of the wrong
+        # shape or dtype, which check passes on as it is.
         "layer_out": {torch.float32: ADDED, torch.bfloat16: ADDED},
-        # compared as check decodes it, the E4M3 values of the entries that are not the same bytes: a
-        # value is 3 bits of mantissa, a step is up to 1/8 of it
+        # Of the decoded E4M3 values (check). A value has 3 bits of mantissa: a step is up to 1/8 of it.
         "kv_cache": {torch.float32: ToleranceCriterion(atol=2**-4, rtol=0.25)},
     }
 
     def check(self, actual: dict[str, Any], expected: dict[str, Any]) -> Correctness:
-        """As Reference.check, but kv_cache is compared as the values its bytes hold, at the slots where
-        the two caches are not the same bytes (_slots_apart), and layer_out as what the layer adds to the
-        stream, layer_out - hidden_states: the stream is handed through as it is, and with it in the
-        measure the same error reads as 38 dB where the layer adds a fifth of the stream and as 28 dB where
-        it adds as much as the stream, a context of a few keys.
+        """As Reference.check, with three differences (the reasons: ../README.md, section 8).
 
-        A row no top-k lists a position for, a padding row of a step filled up, is left out of layer_out:
-        it is not defined. vLLM's own layer gives such a row values that differ from call to call where it
-        selects, and what attending to slot 0 alone gives where it is handed its top-k; run gives it 0 from
-        its attention.
+        kv_cache is compared as decoded values, at the slots where the two caches differ in bytes
+        (_slots_apart).
 
-        A cache's storage is to be left as it was beside the cache (_written_beside): a padding row's
-        slot, -1, is before the cache's first byte, where no comparison of the cache sees a write.
+        layer_out is compared as what the layer adds to the stream, layer_out - hidden_states. A row with
+        no position in its top-k, a padding row of a step filled up, is left out: its output is not defined.
+
+        The cache's storage outside the cache is to be left as it was (_written_beside). A padding row's
+        slot, -1, is just before the cache.
         """
         out, got = expected["layer_out"], actual["layer_out"]
         cache, got_cache = expected["kv_cache"], actual["kv_cache"]
@@ -357,25 +385,22 @@ def _as_defined(got: Any, expected: torch.Tensor) -> bool:
 
 
 def _slots_apart(got: torch.Tensor, expected: torch.Tensor) -> torch.Tensor:
-    """The slots at which two caches of one shape are not the same bytes. A cache's values are compared at
-    these alone: the same bytes are the same values, a step writes a slot a row, and a server's cache is
-    GiBs, whose values in fp32, and in the fp64 a criterion compares in, are tens of GiBs a check.
+    """The slots at which two caches of one shape differ in bytes. Only these are decoded and compared: a
+    server's cache is GiBs, and all of it decoded to fp32 would be tens of GiBs a check.
     """
     return (got != expected).flatten(0, 1).any(dim=-1).nonzero().flatten()
 
 
 def _beside(cache: torch.Tensor) -> torch.Tensor:
-    """The bytes of a cache's storage that are not the cache's, before it and after it: the Initializer
-    makes a cache with a block on either side.
-    """
+    """The bytes of a cache's storage outside the cache. The Initializer leaves a block on either side."""
     whole = torch.empty(0, dtype=torch.uint8, device=cache.device).set_(cache.untyped_storage())
     first = cache.storage_offset() * cache.element_size()
     return torch.cat([whole[:first], whole[first + cache.nbytes :]])
 
 
 def _written_beside(found: Correctness, name: str, actual: dict[str, Any], expected: dict[str, Any]) -> None:
-    """Adds to found's failures of the cache name the bytes of its storage beside it that a call wrote:
-    those that are not what expected's are, where the two caches lie alike in storages alike.
+    """Adds a failure for the cache `name` if a call wrote bytes of its storage outside the cache. Checked
+    only where the two caches lie alike in storages of one size.
     """
     got, right = actual[name], expected[name]
     alike = _as_defined(got, right) and got.is_contiguous() and right.is_contiguous()
@@ -391,16 +416,14 @@ def _written_beside(found: Correctness, name: str, actual: dict[str, Any], expec
 
 
 class _IndexLayerReference(_LayerReference):
-    """As _LayerReference, of a layer that selects its own KV: before MLA, the indexer's key written and
-    the row's top 2048 positions chosen.
-
-    An index key is held as a KV entry is, to an E4M3 step or two, and topk_indices to check's rule.
+    """A layer that selects its own KV: before MLA, the indexer writes its key and picks the row's top
+    2048 positions.
     """
 
     criteria = _LayerReference.criteria | {
-        "topk_indices": {torch.int32: EqualCriterion()},
-        # compared as check decodes it, each key's values times its scale, of the keys that are not the
-        # same bytes: a key stored at twice the scale holds half the values
+        "topk_indices": {torch.int32: EqualCriterion()},  # after check's rule for a full row
+        # Of each key's values times its scale (check): a key stored at twice the scale holds half the
+        # values. An index key is held as a KV entry is, to an E4M3 step or two.
         "index_k_cache": {torch.float32: ToleranceCriterion(atol=2**-4, rtol=0.25)},
     }
 
@@ -408,17 +431,17 @@ class _IndexLayerReference(_LayerReference):
         return layer(c)
 
     def check(self, actual: dict[str, Any], expected: dict[str, Any]) -> Correctness:
-        """As _LayerReference.check, but: index_k_cache is compared decoded (dequantized_keys), at the
-        slots where the two caches are not the same bytes, so a key stored at another power of two as its
-        scale stands for the same key; and a row of topk_indices the reference fills (no -1) may list its
-        positions in any order, and may take, in place of a position whose index score is within
-        SWAP_WIDTH of the row's 2048th, a position left out that is as near: two kernels' projections
-        summed in another order may order those either way. A row the reference does not fill is its
-        positions in order, then -1, exactly.
+        """As _LayerReference.check, with three differences.
 
-        Where every row of the kernel's topk_indices is right by that rule, layer_out is compared with the
-        layer on the kernel's own positions, not the reference's: the positions near a row's 2048th score
-        are either's to take, and a row that attends a few other entries adds another output.
+        index_k_cache is compared as decoded keys (dequantized_keys), at the slots where the two caches
+        differ in bytes. A key stored at another power-of-two scale then counts as the same key.
+
+        A full row of topk_indices (no -1) may list its positions in any order. In place of a position
+        whose score is within SWAP_WIDTH of the row's 2048th, it may take a position left out that is as
+        near: two kernels may order those either way. A row that is not full is to match exactly.
+
+        If every row of the kernel's topk_indices passes that rule, layer_out is compared with the layer on
+        the kernel's own positions: a row that attends a few other entries has another output.
         """
         got_top, top = actual["topk_indices"], expected["topk_indices"]
         on_its_own: dict[str, Any] = {}
@@ -442,8 +465,7 @@ class _IndexLayerReference(_LayerReference):
                 stood.append(bool(stands_for))
                 top[r] = top[r].sort().values
                 got_top[r] = top[r] if stands_for else got_top[r].sort().values
-            # the rows the reference does not fill are compared as they are: got_top is the same as top
-            # there, and elsewhere, when every row is right
+            # Rows that are not full are compared as they are. Full rows are now equal where they pass.
             if stood and all(stood) and torch.equal(got_top, top):
                 on_its_own = {"layer_out": layer(expected | {"topk_indices": actual["topk_indices"]})[0]}
         cache, got_cache = expected["index_k_cache"], actual["index_k_cache"]

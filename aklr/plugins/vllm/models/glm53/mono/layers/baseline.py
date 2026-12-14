@@ -22,62 +22,33 @@ from aklr.core.operator.baseline import REPLAYS, ROTATING_BUFFER_MB, WARMUP_CALL
 from aklr.plugins.vllm.models.glm53.mono.layers.reference import (
     BLOCK,
     EPS,
+    HELD,
     INDEX_DIM,
     INDEX_TOPK,
+    KV_CACHE_DTYPE,
+    ROPE_BASE,
     ROPE_DIM,
     ROUTED,
     ROUTED_SCALE,
 )
 
-# the settings of the servers the operators are defined for, which vLLM reads from the environment
+# The settings of the servers the operators are defined for. vLLM reads them from the environment.
 SETTINGS = {"VLLM_ROCM_USE_AITER": "1", "VLLM_ROCM_USE_AITER_FUSION_SHARED_EXPERTS": "1"}
-# What such a server is started with, beyond its model: vLLM sizes a layer's buffers by them, and picks the
-# indexer's top-k kernel by the longest context it may meet. No tensor of a call tells them.
+# What such a server is started with, which no tensor of a call tells. vLLM sizes a layer's buffers by
+# them, and picks the indexer's top-k kernel by the longest context it may meet.
 MAX_MODEL_LEN = 1048576  # GLM-5.3's max_position_embeddings
 MAX_BATCHED_TOKENS = 16384  # vLLM's own choice on these GPUs
 MAX_SEQS = 1024
-KV_CACHE_DTYPE = "fp8_e4m3"
-# GLM-5.3's layers: 78, the first 3 dense, an indexer in those and in every fourth from layer 6 on. A layer
-# of each kind stands for the kind, one that has a layer before it: a model's first is run another way.
+# GLM-5.3 has 78 layers: the first 3 dense, an indexer in those and in every fourth from layer 6 on.
+# One layer stands for each kind. None is layer 0: vLLM runs a model's first layer another way.
 LAYERS = 78
 DENSE_LAYERS = 3
 DENSE_INDEX_LAYER, MOE_LAYER, MOE_INDEX_LAYER = 1, 3, 6
 INDEX_HEADS = 32
-# the tensors a step gives a layer beside the stream: what a server derives a step's metadata from
+# The tensors a step gives a layer besides the stream. A server derives the step's metadata from them.
 STEP = ("positions", "slot_mapping", "block_table", "seq_lens", "topk_indices")
-# the default device of a server's worker: what vLLM's code makes without naming a device is the host's
+# The default device of a server's worker: what vLLM makes without naming a device is on the CPU.
 HOST = torch.device("cpu")
-# where vLLM's DeepseekV32DecoderLayer holds each weight of a call, and the rotary table
-HELD = {
-    "input_norm_weight": "input_layernorm.weight",
-    "qkv_a_weight": "self_attn.fused_qkv_a_proj.weight",
-    "qkv_a_scale": "self_attn.fused_qkv_a_proj.weight_scale_inv",
-    "q_a_norm_weight": "self_attn.q_a_layernorm.weight",
-    "kv_a_norm_weight": "self_attn.kv_a_layernorm.weight",
-    "q_b_weight": "self_attn.q_b_proj.weight",
-    "q_b_scale": "self_attn.q_b_proj.weight_scale_inv",
-    "w_uk_t": "self_attn.W_UK_T",
-    "w_uv": "self_attn.W_UV",
-    "o_weight": "self_attn.o_proj.weight",
-    "o_scale": "self_attn.o_proj.weight_scale_inv",
-    "post_norm_weight": "post_attention_layernorm.weight",
-    "wq_b_weight": "self_attn.indexer.wq_b.weight",
-    "wq_b_scale": "self_attn.indexer.wq_b.weight_scale_inv",
-    "wk_weights_proj_weight": "self_attn.indexer.wk_weights_proj.weight",
-    "k_norm_weight": "self_attn.indexer.k_norm.weight",
-    "k_norm_bias": "self_attn.indexer.k_norm.bias",
-    "gate_up_weight": "mlp.gate_up_proj.weight",
-    "gate_up_scale": "mlp.gate_up_proj.weight_scale_inv",
-    "down_weight": "mlp.down_proj.weight",
-    "down_scale": "mlp.down_proj.weight_scale_inv",
-    "router_weight": "mlp.gate.weight",
-    "correction_bias": "mlp.gate.e_score_correction_bias",
-    "w13_weight": "mlp.experts.routed_experts.w13_weight",
-    "w13_scale": "mlp.experts.routed_experts.w13_weight_scale_inv",
-    "w2_weight": "mlp.experts.routed_experts.w2_weight",
-    "w2_scale": "mlp.experts.routed_experts.w2_weight_scale_inv",
-    "cos_sin_cache": "self_attn.rotary_emb.cos_sin_cache",
-}
 
 
 @dataclass(frozen=True)
@@ -87,65 +58,35 @@ class _Built:
     layer: Any  # the DeepseekV32DecoderLayer
     config: Any  # the VllmConfig it is built under, a server's
     held: dict[str, tuple[Any, str]]  # each of HELD's names the layer has: its (module, attribute)
-    nothing: dict[int, torch.Tensor]  # by rows: zeros, what a rank hands a layer's first launch to sum
+    nothing: dict[int, torch.Tensor]  # by rows: the zeros run hands the layer in place of an MLP output
 
 
 class Glm53LayerBaseline(DistBaseline):
-    """Any of GLM-5.3's three kinds of decoder layer as a vLLM 0.35.0 server of several ranks runs it in a
-    decode step: vLLM's own DeepseekV32DecoderLayer, built as such a server builds it (fp8 weights, an fp8
-    KV cache, --linear-backend aiter --moe-backend aiter, SETTINGS in the environment), its forward called
-    on the operator's tensors. Which kind is read off the inputs: the layer has an indexer where it is given
-    an index cache, experts where it is given theirs, else the dense MLP.
+    """vLLM 0.35.0's own DeepseekV32DecoderLayer, run as a server of several ranks runs it in a decode
+    step. The kind is read off the inputs: an indexer where there is an index cache, experts where there
+    are theirs, else the dense MLP.
 
-    A layer is built at the first call of its kind and sizes (_built), from GLM-5.3's config.json at the
-    sizes of the call's tensors and what a server is started with (MAX_MODEL_LEN, MAX_BATCHED_TOKENS,
-    MAX_SEQS), and vLLM's own post-load processing is run on it, so its modules are in the state a server's
-    are. Each call then points the layer's parameters, its rotary table and its caches at the call's
-    tensors: nothing is copied, and a weight may be another tensor at every call.
+    The layer is built once for each kind and sizes (_built), as a server builds it: fp8 weights, an fp8 KV
+    cache, the aiter backends, SETTINGS in the environment. Each call points the layer's parameters, rotary
+    table and caches at the call's tensors. Nothing is copied.
 
-    A server's layer after the first takes the stream as the layer before left it, the ranks' MLP outputs
-    not yet summed, and its first launch, fused_allreduce_rms_norm, sums them, adds the residual and
-    normalizes; it leaves its own MLP outputs to the next layer's first launch. The operator's stream is
-    whole, so here every rank hands that launch zeros beside the stream: the sum is the stream, bit for
-    bit, and the input norm is the one a server's layer gets. Its MLP outputs are summed by the launch the
-    next layer would make, whose norm nobody reads. So a call makes three such launches where a server's
-    layer makes two.
-
-    The layer is not called as a model's first layer is, on a stream with nothing to sum: vLLM's plain
-    RMSNorm, which that one runs, rounds twice, bf16(bf16(x r) w), and the launch a server's other layers
-    get their norm from rounds once, bf16(x r w), as the Reference does. The two differ in the last bit of
-    three values of ten, and the fp8 GEMM after the norm turns such a bit into a whole E4M3 step of its
-    input: qkv_a's output is then 36 dB from the Reference's, not 47, and all after it follows. Beyond the
-    rows aiter's one-stage kernel takes (it takes 8 of GLM-5.3's on 8 ranks, not 16) vLLM sums and then
-    normalizes with the RMSNorm that rounds twice, in a server as here.
-
-    What a server derives once a step for all its layers is not this layer's work. The metadata of the
-    attention and of the indexer are built by vLLM's own builders, once for each step given (_step), and
-    held while its tensors live: a call's work is the layer's forward and the sum after it, the pointing
-    apart, which launches nothing. A layer handed its top-k reads no positions in a server: the layer that
-    selected turned them into KV slots, in its own forward, and left the slots in the step's metadata.
-    Here the layer finds them not yet turned at a step's first call and turns them itself, with vLLM's
-    kernel, into the metadata; every later call of the step finds them there, as a server's layer does.
-    So a step's first call is no call to time, and one met first inside a CUDA graph's capture raises.
-
-    A layer that selects writes its top-k into the buffer a server's layers share; here the buffer is a
-    tensor of the call's own, [rows, 2048], which the call returns: no copy.
-
-    The forward context names the step one of a full CUDA graph, as a server runs every decode step of
-    the rows served (its graphs are FULL_DECODE_ONLY): vLLM then picks the indexer's top-k kernel by
-    MAX_MODEL_LEN, not by the step's longest context.
-
-    setup sets SETTINGS, makes vLLM's groups as a server's worker makes them (init_distributed_environment
-    on torch.distributed's group, initialize_model_parallel), and the workspace manager; teardown undoes
-    them all, and drops the layers built.
+    What to know before changing it (the reasons: ../README.md, section 8):
+    - The operator's stream is whole, but a server's layer is given the layer before's MLP output not yet
+      summed over the ranks. So every rank hands zeros for that output, and the layer's own MLP output is
+      summed by one more fused_allreduce_rms_norm, as the next layer would.
+    - A step's attention metadata is built by vLLM's own builders once for the step (_step), not at every
+      call. A step's first call is therefore not one to time, and may not be inside a CUDA graph's capture.
+    - The forward context names a full CUDA graph, as in a server. vLLM then picks the indexer's top-k
+      kernel by MAX_MODEL_LEN.
+    - A layer that selects writes its top-k into a tensor of the call's own, which the call returns.
     """
 
     group: Any = None  # vLLM's GroupCoordinator of the ranks
     stream: torch.cuda.Stream | None = None  # the one every graph of this process is captured on
     undo: Any = None  # what teardown undoes, a contextlib.ExitStack
     layers: dict[tuple[Any, ...], _Built] = {}
-    # by a step's block table's id: (its tensors, each a weak reference and the version met, the layer,
-    # the metadata derived)
+    # By the id of a step's block table: the step's tensors (a weak reference and the version met), the
+    # layer, and the metadata derived.
     steps: dict[int, tuple[list[tuple[Any, int]], _Built, dict[str, Any]]] = {}
 
     @classmethod
@@ -176,7 +117,7 @@ class Glm53LayerBaseline(DistBaseline):
     def teardown(cls) -> None:
         from vllm.model_executor.layers import rotary_embedding
 
-        # vLLM keeps every rotary module it makes, and the layers' holds a call's table
+        # vLLM keeps every rotary module it makes. Ours hold a call's table, so they are dropped.
         made = rotary_embedding._ROPE_DICT
         tables = {id(built.layer.self_attn.rotary_emb) for built in cls.layers.values()}
         for key in [key for key, module in made.items() if id(module) in tables]:
@@ -189,7 +130,7 @@ class Glm53LayerBaseline(DistBaseline):
     def profile(self, fn: Callable[..., Any], inputs: dict[str, Any]) -> Performance:
         """As DistBaseline's, but the graph is captured as a server captures its own: inside its group's
         graph_capture, and every graph of the process on one stream. vLLM's wvSplitKrc keeps a workspace
-        for each stream a graph with it is captured on, of which it has 8, and raises at the ninth.
+        for each stream a graph is captured on. It has 8, and raises at the ninth.
         """
         from vllm.distributed.parallel_state import GraphCaptureContext
 
@@ -263,7 +204,7 @@ class Glm53LayerBaseline(DistBaseline):
             ),
         ):
             own, stream = layer(c["positions"], nothing, c["hidden_states"])
-            # the next layer's boundary: its input norm rides on the sum, and its weight is any layer's
+            # The sum the next layer would make. Its norm is not read, so any layer's weight will do.
             _, out = fused_allreduce_rms_norm(own, stream, layer.input_layernorm)
         return out if handed else (out, top)
 
@@ -281,11 +222,12 @@ class Glm53LayerBaseline(DistBaseline):
 
     @classmethod
     def _step(cls, built: _Built, c: dict[str, Any]) -> dict[str, Any]:
-        """What a server derives once a step, for all its layers, from the step's tensors: the metadata of
-        the layer's attention and, where it has one, of its indexer, by the layer names vLLM's forward
-        context holds them by. Built by vLLM's own builders, as its model runner calls them for a decode
-        step of a row a request; the builders are the step's own, since a builder's metadata is views of
-        its buffers. Derived once for a step's tensors and held while they live and are not written.
+        """The metadata of the layer's attention and, where it has one, of its indexer, by the names vLLM's
+        forward context holds them by.
+
+        Built by vLLM's own builders, as its model runner calls them for a decode step of a row a request.
+        Each step has builders of its own: a builder's metadata is views of its buffers. Built once for a
+        step's tensors, and kept while they live and are not written.
         """
         from vllm.config import set_current_vllm_config
         from vllm.v1.attention.backend import CommonAttentionMetadata
@@ -304,7 +246,13 @@ class Glm53LayerBaseline(DistBaseline):
             )
         attention = built.layer.self_attn
         rows = c["positions"].shape[0]
-        seq_lens = c["seq_lens"] if "seq_lens" in c else (c["positions"] + 1).to(torch.int32)
+        if "seq_lens" in c:
+            seq_lens = c["seq_lens"]
+        else:
+            # A layer handed its keys has no seq_lens. vLLM reads as many of the keys as the metadata tells.
+            # That is a row's position + 1, but for the rows a CUDA graph is captured with, at position 0.
+            handed = (c["topk_indices"] >= 0).sum(dim=1)
+            seq_lens = torch.maximum(c["positions"] + 1, handed).to(torch.int32)
         starts = torch.arange(rows + 1, dtype=torch.int32, device="cpu")
         common = CommonAttentionMetadata(
             query_start_loc=starts.to(table.device),
@@ -340,8 +288,8 @@ class Glm53LayerBaseline(DistBaseline):
 
 
 def _hf_config(c: dict[str, Any], ranks: int) -> dict[str, Any]:
-    """GLM-5.3's config.json, what vLLM reads of it for a layer, at the sizes of the call's tensors; what
-    the call's kind has no tensor of is GLM-5.3's own.
+    """GLM-5.3's config.json, as far as vLLM reads it for a layer, at the sizes of the call's tensors. A
+    size no tensor of the call tells is GLM-5.3's own.
     """
     heads, d_nope, kv_lora = c["w_uk_t"].shape
     config = {
@@ -363,7 +311,7 @@ def _hf_config(c: dict[str, Any], ranks: int) -> dict[str, Any]:
         "head_dim": d_nope,
         "v_head_dim": c["w_uv"].shape[2],
         "rope_interleave": True,
-        "rope_parameters": {"rope_theta": 8000000, "rope_type": "default"},
+        "rope_parameters": {"rope_theta": int(ROPE_BASE), "rope_type": "default"},
         "index_topk": INDEX_TOPK,
         "index_head_dim": INDEX_DIM,
         "index_n_heads": INDEX_HEADS,
@@ -408,10 +356,11 @@ def _hf_config(c: dict[str, Any], ranks: int) -> dict[str, Any]:
 
 
 def _build(index: int, hf_config: dict[str, Any], ranks: int, block_slots: int, names: set[str]) -> _Built:
-    """Layer index of a model of hf_config as a server of ranks ranks builds it on this rank, the KV
-    cache's blocks of block_slots slots: vLLM's own configs, the model's read from a config.json written
-    for the while, the layer built as vLLM's loader builds a model's and processed as it processes one
-    whose weights are loaded. The weights are a call's, given already so: names are the call's inputs.
+    """Builds layer `index` of a model of hf_config as a server of `ranks` ranks builds it on this rank.
+
+    It uses vLLM's own configs (the model's is read from a temporary config.json), builds the layer as
+    vLLM's loader does, and runs vLLM's post-load processing on it. names are the call's inputs: the
+    weights are a call's, given already processed. block_slots is the slots of a block of the KV cache.
     """
     from vllm.config import (
         CacheConfig,
@@ -465,8 +414,8 @@ def _set_environment(values: Mapping[str, str | None]) -> None:
 
 
 def _leave_world() -> None:
-    """Undoes vLLM's init_distributed_environment, but for torch.distributed's own group, which is not
-    vLLM's to destroy here: destroy_distributed_environment would.
+    """Undoes vLLM's init_distributed_environment, but keeps torch.distributed's own group, which
+    destroy_distributed_environment would destroy.
     """
     from vllm.distributed import parallel_state
 

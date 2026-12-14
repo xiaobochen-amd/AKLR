@@ -16,19 +16,22 @@ GROUP = 32
 FP8 = torch.float8_e4m3fnuz
 FP4X2 = torch.float4_e2m1fn_x2
 E8M0_BIAS = 127
-# a token's last expert in and first expert out differ by this much at least in score plus bias: two right
-# implementations pick differently where they differ by less than their rounding, about 1e-6
+# A token's last expert in and first expert out differ by this much at least, in score plus bias. Two right
+# implementations may pick differently where the two differ by less than their rounding, about 1e-6.
 MARGIN = 1e-4
 
 
 class _Glm53MoEInitializer(Initializer):
     """A layer's weights, the same for every point of a workload, and hidden states as N(0, 1) in bf16 at
-    each point the workload is made at: its own sizes if fixed in full, else the fixed ones with each point
-    of its traces, files beside this one giving the sizes of the axes written as ranges, such as
-    [{"m": 17}, {"m": 25}]. The gate's weight is N(0, 0.02) in bf16 and its bias 8 + N(0, 0.01), as the
-    checkpoint's is a layer's offset with a narrow spread. The experts' weights are a subclass's, of its
-    format. A row of hidden states is drawn again until its experts are clear by MARGIN: the evaluation
-    does not judge which of two experts of nearly one score is picked.
+    each point.
+
+    The points are the workload's own sizes if fixed in full. Else they are the fixed sizes with each point
+    of its traces: files beside this one that give the axes written as ranges, such as
+    [{"m": 17}, {"m": 25}].
+
+    The gate's weight is N(0, 0.02) in bf16 and its bias 8 + N(0, 0.01), as the checkpoint's is a layer's
+    offset with a narrow spread. The experts' weights are a subclass's. A row of hidden states is drawn
+    again until its experts are clear by MARGIN.
     """
 
     def experts(self, sizes: dict[str, int], generator: torch.Generator) -> dict[str, torch.Tensor]:

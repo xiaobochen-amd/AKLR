@@ -254,7 +254,8 @@
         }
       },
       "traces": [
-        "traces/glm53.decode.jsonl"
+        "traces/glm53.decode.jsonl",
+        "traces/glm53.verify.jsonl"
       ]
     }
   ],

@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
-"""What custom_ops/ and pluggable_layers/ share. vLLM keeps one table of out-of-tree (OOT) classes for its
-CustomOps and its PluggableLayers (vllm/model_executor/custom_op.py): wherever it creates a class named
-there, the object is of the class registered. A directory declares its subclass of vLLM's class in a file
-of its own, which imports vLLM; this module imports those files, checks what they declare, and registers
-it. A subclass that is not what its declaration says raises, and vLLM does not start.
+"""The registration custom_ops/ and pluggable_layers/ share.
+
+vLLM keeps one table of out-of-tree (OOT) classes for its CustomOps and its PluggableLayers
+(vllm/model_executor/custom_op.py): wherever it creates a class named there, the object is of the class
+registered. This module imports the files that declare such subclasses, checks them, and registers them.
+A subclass that is not what its declaration says raises, and vLLM does not start.
 """
 
 import importlib
@@ -23,19 +24,20 @@ from aklr.core.platform.versions import unsatisfied_requirements, version
 class OotClass:
     """A subclass declared to take the place of one of vLLM's classes."""
 
-    target: str  # vLLM's class, by the name vLLM replaces it by: its __name__
+    target: str  # the __name__ of vLLM's class
     cls: type  # the subclass
     version: str  # the vLLM versions the subclass is written for, as a requires has them: "==0.35.0"
 
 
 def register_declared(package: str, file: str, declared: list[OotClass], base: type, method: str) -> None:
-    """Registers with vLLM the subclasses declared in the directories of package, each in its <file>.py,
-    which is imported for it. base is what vLLM's class is to be, CustomOp or PluggableLayer, and method the
-    one of vLLM's class that the subclass's forward is to take the parameters of. A subclass for another
-    vLLM than the one installed is left out, and so is a file that declares none, as one does whose
-    classes are each defined under its vLLM. Raises, and none is registered: a file that does not import,
-    a subclass that is not what _original asks, a target two declare, and a target another plugin has a
-    class registered for. Registering again changes nothing.
+    """Registers with vLLM the subclasses declared in the directories of package, each in its <file>.py.
+
+    base is CustomOp or PluggableLayer. method is the method of vLLM's class whose parameters the
+    subclass's forward is to take. A subclass for another vLLM than the one installed is left out.
+
+    Raises, and nothing is registered, for: a file that does not import, a subclass that fails _original's
+    check, a target two subclasses name, a target another plugin has registered. Registering again changes
+    nothing.
     """
     from vllm.model_executor.custom_op import op_registry_oot  # on use: AKLR also loads without vLLM
 
@@ -45,10 +47,10 @@ def register_declared(package: str, file: str, declared: list[OotClass], base: t
         if not module.ispkg or importlib.util.find_spec(name) is None:
             continue
         importlib.import_module(name)
-        its = [oot for oot in declared if oot.cls.__module__ == name]
-        if not its:
+        declared_here = [oot for oot in declared if oot.cls.__module__ == name]
+        if not declared_here:
             logger.info("%s is not served: it declares no class with vllm %s", name, version("vllm"))
-        found += its
+        found += declared_here
 
     served: dict[str, tuple[type, type]] = {}  # by the target: the subclass, and vLLM's class
     for oot in found:
@@ -68,17 +70,18 @@ def register_declared(package: str, file: str, declared: list[OotClass], base: t
     for target, (cls, original) in served.items():
         if target not in op_registry_oot:
             base.register_oot(cls, name=target)  # type: ignore[attr-defined]  # vLLM's base class
-            # register_oot names the subclass by target; vLLM's custom_ops setting ("+silu_and_mul") goes
-            # by the name the original is registered under, so the subclass keeps that one
+            # register_oot names the subclass by target. vLLM's custom_ops setting ("+silu_and_mul") goes
+            # by the name the original is registered under, so the subclass keeps that one.
             if hasattr(original, "name"):
                 cls.name = original.name  # type: ignore[attr-defined]  # vLLM's name of a class
         logger.info("%s serves %s", _name(cls), _name(original))
 
 
 def _original(oot: OotClass, base: type, method: str) -> type:
-    """vLLM's class that the declared subclass takes the place of. Raises ValueError unless the subclass
-    inherits a class of vLLM's that is named target and is a base, and its forward takes the parameters of
-    that class's method, by name, kind and default: what vLLM passes is then what the subclass is passed.
+    """vLLM's class that the declared subclass takes the place of.
+
+    Raises ValueError unless the subclass inherits a class of vLLM's that is named target and is a base,
+    and its forward takes the parameters of that class's method, by name, kind and default.
     """
     for parent in oot.cls.__mro__[1:]:
         if parent.__name__ == oot.target and parent.__module__.startswith("vllm."):

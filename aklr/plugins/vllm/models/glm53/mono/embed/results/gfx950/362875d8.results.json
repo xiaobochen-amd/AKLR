@@ -26,7 +26,7 @@
         {"task": "correctness", "passed": true, "baseline_passed": true, "metrics": {}},
         {"task": "cudagraph", "passed": true, "metrics": {}},
         {"task": "torch_compile", "passed": true, "metrics": {}},
-        {"task": "performance", "passed": null, "metrics": {"kernel_ms": 0.006014, "baseline_ms": 0.01804}}
+        {"task": "performance", "passed": null, "metrics": {"kernel_ms": 0.006034, "baseline_ms": 0.01792}}
       ]
     }
   ]

@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
-"""vLLM's CustomOps that AKLR serves: the classes of vllm/model_executor/layers/ that any model uses, such
-as SiluAndMul. Each has a directory here. Its operator.py holds the Operator, which knows nothing of vLLM;
-its custom_op.py holds a subclass of vLLM's class whose forward is the Operator's function, declared with
-vllm_custom_op above the class. This module gathers the declarations and has oot register them.
+"""vLLM's CustomOps that AKLR serves, such as SiluAndMul. Each has a directory here:
+- operator.py holds the Operator, which knows nothing of vLLM;
+- custom_op.py holds a subclass of vLLM's class whose forward is the Operator's function, declared with
+  vllm_custom_op.
 """
 
 from collections.abc import Callable
@@ -18,8 +18,8 @@ _declared: list[OotClass] = []
 
 
 def vllm_custom_op(*, target: str, version: str) -> Callable[[T], T]:
-    """Above a subclass of one of vLLM's CustomOps in its custom_op.py: declares that it takes the place of
-    target, vLLM's class by its name, in these versions of vLLM. The subclass is left as it is.
+    """A class decorator for custom_op.py: declares that the class takes the place of vLLM's class named
+    target, in these versions of vLLM.
     """
 
     def declare(cls: T) -> T:
@@ -30,10 +30,11 @@ def vllm_custom_op(*, target: str, version: str) -> Callable[[T], T]:
 
 
 def register() -> None:
-    """Has vLLM create the subclass declared in each directory here wherever it creates the class the
-    subclass names (CustomOp.register_oot): a call of its forward runs the kernel AKLR picks for it, and
-    vLLM's own forward where AKLR has none. A CustomOp's own forward takes any arguments, so the
-    subclass's is checked against vLLM's forward_native. Nothing with AKLR_PLUGIN or AKLR_PLUGIN_VLLM at 0.
+    """Registers the subclasses declared with vLLM (CustomOp.register_oot). Nothing with AKLR_PLUGIN=0 or
+    AKLR_PLUGIN_VLLM=0.
+
+    A CustomOp's own forward takes any arguments, so a subclass's forward is checked against vLLM's
+    forward_native.
     """
     if not (env_flag("AKLR_PLUGIN") and env_flag("AKLR_PLUGIN_VLLM")):
         return

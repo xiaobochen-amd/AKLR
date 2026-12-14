@@ -1,13 +1,15 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
-"""GLM-5.3's three kinds of decoder layer, an operator each: the dense layers that select their own KV
-(layers 0 to 2), the MoE layers that select their own KV (layers 6, 10, ... 74) and the other MoE layers,
-which attend to what the last selecting layer chose. Each is from the whole stream entering a layer to the
-whole stream leaving it. The kinds share their attention, two of them the indexer and two the experts, so
-they share one table of tensors (TENSORS), from which each takes its inputs in the order of its own
-function. The tensors are vLLM's own, as a server of 8 ranks with fp8 weights and an fp8 KV cache holds
-them and as a decode step gives them.
+"""GLM-5.3's three kinds of decoder layer, an operator each:
+- the dense layers that select their own KV (layers 0 to 2);
+- the MoE layers that select their own KV (layers 6, 10, ... 74);
+- the other MoE layers, which attend to what the last selecting layer chose.
+
+Each is from the whole stream entering a layer to the whole stream leaving it. The kinds share most of
+their inputs, so one table (TENSORS) describes them all. The tensors are vLLM's own, as a server of 8 ranks
+with fp8 weights and an fp8 KV cache holds them in a decode step, or in a step that verifies a draft's
+tokens, in which a request has several rows.
 """
 
 from typing import Any
@@ -33,7 +35,13 @@ INT64 = (torch.int64,)
 INT32 = (torch.int32,)
 BYTES = (torch.uint8,)
 
-rows = Axis(name="rows", description="tokens of the step, a row each: a request each")
+rows = Axis(
+    name="rows",
+    description=(
+        "tokens of the step, a row each: a request each in a decode step; in a step that verifies a draft's"
+        " tokens, a request's last token and the draft's after it, rows one after another"
+    ),
+)
 d_model = Axis(name="d_model", description="values of the stream's row: 6144")
 d_model_blocks = Axis(name="d_model_blocks", description="128-blocks of d_model")
 blocks = Axis(name="blocks", description="blocks of the server's KV cache")
@@ -100,7 +108,7 @@ def _scale(*shape: Axis, own: bool = False) -> Tensor:
     return Tensor(shape=shape, dtypes=FP32, description=_own(description) if own else _every(description))
 
 
-# every input of the three kinds by name, the tensors vLLM's own, as it holds them
+# Every input of the three kinds, by name.
 TENSORS = {
     "hidden_states": Tensor(
         shape=(rows, d_model), dtypes=BF16, description=_every("the stream entering the layer")
@@ -120,17 +128,18 @@ TENSORS = {
         shape=(rows, max_blocks),
         dtypes=INT32,
         description=_every(
-            "the blocks that hold each row's request, in order: what is at position p is in slot"
-            " block_table[row, p // 64] * 64 + p % 64; a padding row's are all block 0, which no request"
-            " holds"
+            "the blocks that hold each row's request, in order, the same for each of a request's rows: what"
+            " is at position p is in slot block_table[row, p // 64] * 64 + p % 64; a padding row's first is"
+            " block 0, which no request holds"
         ),
     ),
     "seq_lens": Tensor(
         shape=(rows,),
         dtypes=INT32,
         description=_every(
-            "keys each row scores: its position + 1, its own key the last; of a padding row 0, or, where a"
-            " CUDA graph is captured, 1"
+            "keys each row scores: its position + 1, its own key the last, those of its request's rows"
+            " before it in the step among them; of a padding row 0, or, where a CUDA graph is captured, 1"
+            " to as many as a request has rows"
         ),
     ),
     "topk_indices": Tensor(
@@ -248,7 +257,9 @@ SELECTED = Tensor(
 # what the kinds' descriptions share
 STEP = (
     " on one rank, from the whole stream to the whole stream, as vLLM 0.35.0's"
-    " DeepseekV32DecoderLayer.forward computes it in a decode step on gfx950 with an fp8 KV cache: "
+    " DeepseekV32DecoderLayer.forward computes it on gfx950 with an fp8 KV cache in a decode step, or in"
+    " one that verifies a draft's tokens, each row of which is computed as a decode step's would be once"
+    " the request's rows before it are written: "
 )
 PREPARE = "the input norm, x = RMSNorm(hidden_states); q_a | latent | k_pe = qkv_a(x), q_lora = RMSNorm(q_a);"
 INDEXER = (
@@ -279,7 +290,8 @@ COMMON = (
     " output over the ranks in the layer after, with its input norm; both are part of this operator all the"
     " same. A row whose slot_mapping is -1 is a padding row: vLLM fills a step up to the rows of its CUDA"
     " graph with them, and captures a graph on such rows alone. Nothing is written to the caches for it. At"
-    " a capture it is given a key, the one at position 0 of block 0, and is computed as any row. In a step"
+    " a capture it is given a key, the one at position 0 of block 0, or, where the graph is of a verifying"
+    " step, block 0's first few, and is computed as any row. In a step"
     " filled up it is given none, and its layer_out is not defined: no top-k lists a position for it, vLLM's"
     " attention leaves it no output of its own, and nobody reads the row"
 )
@@ -323,13 +335,15 @@ HANDED_STEP = (
 DENSE_INDEX_INPUTS = SELECTING_STEP + ATTENTION_WEIGHTS + INDEXER_WEIGHTS + DENSE_WEIGHTS
 MOE_INDEX_INPUTS = SELECTING_STEP + ATTENTION_WEIGHTS + INDEXER_WEIGHTS + MOE_WEIGHTS
 MOE_INPUTS = HANDED_STEP + ATTENTION_WEIGHTS + MOE_WEIGHTS
-# a cache or a table: vLLM sizes them by its server (its KV blocks, context, positions), and a kernel reads
-# them by address, whatever their size
+# The caches and tables. vLLM sizes them by its server (its KV blocks, context, positions). A kernel reads
+# them by address, whatever their size.
 SIZED_BY_SERVER = ("block_table", "kv_cache", "index_k_cache", "cos_sin_cache")
 
 
 def _by_dtype_where_sized_by_server(call: dict[str, Any]) -> dict[str, Any]:
-    """call, a cache or a table (SIZED_BY_SERVER) as its dtype alone: what a layer's fingerprint is of."""
+    """call with each cache or table (SIZED_BY_SERVER) replaced by its dtype. A layer's fingerprint is of
+    this, so it does not depend on a server's sizes.
+    """
     return call | {name: getattr(call[name], "dtype", None) for name in SIZED_BY_SERVER if name in call}
 
 
@@ -339,8 +353,8 @@ def _experts_shuffled(call: dict[str, Any]) -> bool:
 
 
 def _selected_outputs(sizes: dict[str, int]) -> dict[str, torch.Tensor]:
-    """The outputs of a layer that selects its own KV, as meta tensors, from its axes' sizes: index_topk
-    is no input's axis, it is GLM-5.3's 2048.
+    """The outputs of a layer that selects its own KV, as meta tensors. index_topk is no input's axis, so
+    it cannot be inferred: it is GLM-5.3's 2048.
     """
     return {
         "layer_out": torch.empty((sizes["rows"], sizes["d_model"]), dtype=torch.bfloat16, device="meta"),

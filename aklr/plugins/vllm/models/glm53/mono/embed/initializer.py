@@ -28,12 +28,12 @@ class Glm53EmbedInitializer(Initializer):
             device=device,
             generator=torch.Generator(device=device).manual_seed(seed + 1 + rank),
         ).to(embed_weight.dtype)
-        draw = torch.Generator().manual_seed(seed)  # on the CPU, so the same tokens on every rank
+        draw = torch.Generator(device=device).manual_seed(seed)  # the same tokens on every rank
         vocab = sizes["ranks"] * sizes["vocab_rows"]
         groups = []
         for rows in _rows(workload):
-            tokens = torch.randint(vocab, (rows,), dtype=input_ids.dtype, device="cpu", generator=draw)
-            groups.append({"input_ids": tokens.to(device), "embed_weight": table})
+            tokens = torch.randint(vocab, (rows,), dtype=input_ids.dtype, device=device, generator=draw)
+            groups.append({"input_ids": tokens, "embed_weight": table})
         return groups
 
 

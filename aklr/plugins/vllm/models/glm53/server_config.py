@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
-"""What AKLR's classes for GLM-5.3 ask of a server's config, each written once: a class's
-config_disable_reasons puts together those it asks, the MoEs' (layers/moe/layer.py) and the mono kernel's
-(mono/spec.py). Each tells why a server is not one the class is written for, and nothing of one that is.
+"""The checks of a server's config that AKLR's classes for GLM-5.3 share: the MoEs' (layers/moe/layer.py)
+and the mono kernel's (mono/spec.py). Each gives the reasons a server is not supported, none for one that
+is.
 """
 
 from typing import Any
@@ -12,7 +12,7 @@ FP8_BLOCK = [128, 128]  # the rows and columns a scale of an fp8 weight covers, 
 
 
 def tensor_parallel_disable_reasons(vllm_config: Any, sizes: tuple[int, ...]) -> list[str]:
-    """Of a server whose tensor parallel size is none of sizes."""
+    """A reason where the tensor parallel size is none of sizes."""
     size = vllm_config.parallel_config.tensor_parallel_size
     if size in sizes:
         return []
@@ -20,12 +20,12 @@ def tensor_parallel_disable_reasons(vllm_config: Any, sizes: tuple[int, ...]) ->
 
 
 def expert_parallel_disable_reasons(vllm_config: Any) -> list[str]:
-    """Of a server with expert parallel on."""
+    """A reason where expert parallel is on."""
     return ["expert parallel is on"] if vllm_config.parallel_config.enable_expert_parallel else []
 
 
 def fp8_weights_disable_reasons(vllm_config: Any) -> list[str]:
-    """Of a server whose weights are not fp8 with a scale per FP8_BLOCK."""
+    """A reason where the weights are not fp8 with a scale per FP8_BLOCK."""
     quant = vllm_config.quant_config
     if quant is None:
         return ["the weights are not quantized, fp8 is required"]
