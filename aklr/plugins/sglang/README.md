@@ -16,6 +16,7 @@ SGLANG_PLUGINS=aklr sglang serve ...
 
 ```
 sglang.triton_sparse_mla_fwd@1 serves sglang.kernels.ops.attention.dsa.triton_sparse_mla.triton_sparse_mla_fwd
+aklr.plugins.sglang.layers.activation.layer:AklrSiluAndMul serves sglang.srt.layers.activation.SiluAndMul
 aklr.plugins.sglang.models.glm53.model:GlmMoeDsaForCausalLM serves GlmMoeDsaForCausalLM
 GlmMoeDsaForCausalLM has a mono kernel: aklr.plugins.sglang.monokernels.glm53.spec:SPEC
 ```
@@ -27,15 +28,16 @@ GlmMoeDsaForCausalLM has a mono kernel: aklr.plugins.sglang.monokernels.glm53.sp
 | 环境变量 | 作用 | 默认 |
 |---|---|---|
 | `AKLR_PLUGIN` | 设为 0：关闭整个 AKLR | 1 |
-| `AKLR_PLUGIN_SGLANG` | 设为 0：关闭 `kernels/`、`models/` 和 `monokernels/`。aiter 的函数仍由 aiter plugin 接管 | 1 |
+| `AKLR_PLUGIN_SGLANG` | 设为 0：关闭 `kernels/`、`layers/`、`models/` 和 `monokernels/`。aiter 的函数仍由 aiter plugin 接管 | 1 |
 | `AKLR_PLUGIN_SGLANG_MONO_CHECK` | 设为 1：打开 `monokernels/` 的对照开关，开发时用，见 [monokernels/README.md](monokernels/README.md) 第 7 节 | 0 |
 | `AKLR_LOG_LEVEL` | 设为 `INFO`：日志里写出接管了什么、没接管的原因 | `WARNING` |
 
-## 2 三种接管方式
+## 2 四种接管方式
 
 | 目录 | 接管什么 | 什么时候生效 | 文档 |
 |---|---|---|---|
 | `kernels/` | SGLang 的一个 kernel 函数（`sglang.kernels.ops` 下的） | 装好就生效 | [kernels/README.md](kernels/README.md) |
+| `layers/` | 各模型共用的一个层的类（`sglang.srt.layers` 下的）：SGLang 建这个类时，建的是我们的子类 | 装好就生效 | 第 6 节 |
 | `models/` | 一个模型的模型类：SGLang 按架构名建模型时，建的是我们的类。模型里的块可以换成我们的 | 装好就生效 | 第 5 节 |
 | `monokernels/` | 一个模型的整步推理 | 启动 SGLang 时加 `--enable-amd-monokernel` | [monokernels/README.md](monokernels/README.md) |
 
@@ -57,7 +59,7 @@ SGLang 调用的 aiter 函数不在这里，由 AKLR 的 aiter plugin 接管（`
 
 ## 4 工作方式
 
-SGLang 启动时，通过入口点 `sglang.srt.plugins` 在每个进程里调用 `aklr.plugins.sglang:register`。它做四件事：启用 aiter plugin，安装 `kernels/` 的钩子，登记 `models/` 的模型类，登记 `monokernels/` 的模型。
+SGLang 启动时，通过入口点 `sglang.srt.plugins` 在每个进程里调用 `aklr.plugins.sglang:register`。它做五件事：启用 aiter plugin，安装 `kernels/` 的钩子，登记 `layers/` 的子类，登记 `models/` 的模型类，登记 `monokernels/` 的模型。
 
 ## 5 `models/`
 
@@ -126,6 +128,69 @@ python -m aklr evaluate --kernels aklr/plugins/sglang/models/glm53/layers/moe/im
     --devices 0 --repeats 3 --out <目录>
 ```
 
-## 6 TODO：`layers/`
+## 6 `layers/`
 
-各模型共用的层（`sglang.srt.layers`）。打算用 SGLang 的 `HookType.REPLACE` 换类，还没有做。
+各模型共用的层，即 `sglang.srt.layers` 下的类。做法和 vLLM plugin 的 `custom_ops/` 一样（[../vllm/README.md](../vllm/README.md)）：我们写一个子类，SGLang 建这个类的地方，建出来的都是我们的子类。
+
+### 6.1 目录
+
+SGLang 的一个文件对应这里的一个目录，名字相同。这个文件里的类共用这个目录：
+
+```
+layers/activation/    对应 sglang/srt/layers/activation.py
+├── layer.py          我们的子类，一个类一个
+├── operator.py       它们的 Operator，和 baseline.py、reference.py、initializer.py
+├── workloads/、traces/
+└── impls/、results/
+```
+
+现在里面只有 `SiluAndMul`。
+
+### 6.2 子类
+
+```python
+@sgl_layer(target="sglang.srt.layers.activation.SiluAndMul", version="==1.0.0")
+class AklrSiluAndMul(SiluAndMul):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._dispatch = dispatcher(operator.SiluAndMul, fallback=super().forward_cuda)
+
+    def forward_cuda(self, x):
+        return self._dispatch(x)
+```
+
+- `@sgl_layer` 声明这个子类换哪个类、为哪个版本的 SGLang 写的。SGLang 的版本不符时不换，日志里写原因。
+- 子类只重写 Operator 接管的方法，其余都是 SGLang 的。可以重写下划线开头的内部方法。
+- `__init__` 只用来建子类自己的东西（比如 dispatcher），参数原样交给 SGLang 的构造函数。
+- 调 SGLang 原来的方法用 `super()`，不要写 `SiluAndMul.forward_cuda`：换上之后，这个文件里 `SiluAndMul` 这个名字指的也是我们的子类。
+
+plugin 加载时用 SGLang 的 `HookRegistry`（`HookType.REPLACE`）登记。登记前检查，不通过就报错、SGLang 不启动：
+
+1. 目标是 `sglang.srt.layers` 下的公开类，写成定义它的模块加类名。
+2. 子类只继承目标类，中间不隔别的类。
+3. 子类里定义的每个方法（`__init__` 除外），目标类都有，参数一样。至少有一个。
+4. 子类里和目标类同名的只能是方法。比如不能写 `priority = ...`：它决定 SGLang 的 `forward` 按什么顺序选实现。子类自己新起的名字（比如常量）可以有。
+5. 目标是 SGLang 的 `BaseFusedOp` 时，不能重写 `forward`。这是 SGLang 自己的规定：`forward` 负责按 backend 选实现，重写它会让 SGLang 的 backend 开关失效。要重写的是 `forward` 选中的那个 `forward_<...>`。
+6. 一个目标只能有一个声明。
+
+写子类时要知道：
+
+1. 换的只是目标类本身。SGLang 里已经继承了它的类还是 SGLang 的，比如继承 `SiluAndMul` 的 `BeamSiluAndMul`。要接就另外声明。
+2. `BaseFusedOp` 的 `forward` 按 server 的设置选一个 `forward_<...>`。选中的不是子类重写的那个时，跑的是 SGLang 的。比如 `SiluAndMul`：设了 `SGLANG_OPT_USE_AITER_SILU_MUL` 时选 `forward_aiter`，`torch.compile` 时选 `forward_native`。
+3. `layer.py` 不管 SGLang 是什么版本都会被导入。新版本里它导入的 SGLang 模块挪了地方，启动会报错，可以先用 `AKLR_PLUGIN_SGLANG=0` 关掉。
+
+### 6.3 `SiluAndMul` 的 Operator
+
+`sglang.silu_and_mul@1`：`out = silu(x[:, :d]) * x[:, d:]`，`d` 是 `x` 列数的一半。输入是 `forward_cuda` 的参数 `x`，bf16，一行一个 token。
+
+- Baseline：SGLang 的 `SiluAndMul.forward_cuda`（`sgl_kernel` 的 `silu_and_mul`），即 AMD GPU 上 `forward` 默认选中的那个。
+- Reference：用 float32 算，只舍入一次到 bf16。
+- 正确性的标准：kernel 和 Reference 比，每个元素的误差在 `aklr/core/operator/criteria.py` 的 `BF16_TOLERANCE` 之内。
+- workload：GLM-5.3 前 3 层（dense MLP）在 TP 8 的一张卡上，`x` 是 3072 列。行数和同一个服务的 MoE 一样：decode 是 CUDA graph 的 7 个大小，prefill 是 1 到 32768 行，分成 12 段。
+
+评测：
+
+```bash
+python -m aklr evaluate --kernels aklr/plugins/sglang/layers/activation/impls/gfx942/<编号>.json \
+    --devices 0 --repeats 3 --out <目录>
+```

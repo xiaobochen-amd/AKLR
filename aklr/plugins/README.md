@@ -9,7 +9,7 @@
 | `aiter/` | aiter 的一个函数 | 有 | 已有 |
 | `sglang/kernels/` | SGLang 的一个 kernel 函数 | 有 | 已有 |
 | `sglang/monokernels/` | 一个模型的整步推理 | 有 | 已有 |
-| `sglang/layers/` | 各模型共用的层 | 没有 | 还没加 |
+| `sglang/layers/` | 各模型共用的一个层的类 | 有 | 已有 |
 | `sglang/models/` | 一个模型的模型类 | 边界有（按架构名换模型类），里面的规则还没定 | 已有：GLM-5.3。模型类、解码层、MoE 是我们的类；MoE（FP8）在 MI300X 上 1 到 16 行走我们的 kernel |
 | `vllm/custom_ops/` | vLLM 的一个算子类 | 有 | 已有 |
 | `vllm/pluggable_layers/` | vLLM 的一个层的类 | 有 | 已有 |

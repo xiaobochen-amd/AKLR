@@ -10,13 +10,21 @@
 |---|---|---|
 | `sglang.kernels.ops.attention.dsa.triton_sparse_mla.triton_sparse_mla_fwd` | GLM-5.3 | `kernels/sparse_mla/`，gfx950 有 1 个 kernel |
 
-## 2 `models/`
+## 2 `layers/`
+
+能接的是 `sglang.srt.layers` 下名字不以下划线开头的类，不逐个列。接了的：
+
+| 类 | 哪些重点模型调到 | AKLR |
+|---|---|---|
+| `sglang.srt.layers.activation.SiluAndMul` | GLM-5.3（前 3 层的 dense MLP） | `layers/activation/`：`forward_cuda` 由 Operator `sglang.silu_and_mul@1` 接管，gfx942 有 1 个 kernel |
+
+## 3 `models/`
 
 | 模型 | SGLang 里的架构名 | AKLR |
 |---|---|---|
 | GLM-5.3 | `GlmMoeDsaForCausalLM` | `models/glm53/`：模型类、里面的模型、解码层、MoE（FP8 权重）是我们的类。MoE 的 `forward` 由 Operator `sglang.glm53_moe_fp8@1` 接管，gfx942 有 1 个 kernel（1 到 16 行） |
 
-## 3 `monokernels/`
+## 4 `monokernels/`
 
 | 模型 | SGLang 里的架构名 | AKLR |
 |---|---|---|
