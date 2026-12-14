@@ -13,9 +13,9 @@ from aklr.core.operator import FixedValue, Initializer, ScalarValue, TensorValue
 class Glm53NextnEntryInitializer(Initializer):
     """A group for each count of rows the workload is made at (_rows). The tokens, any of the whole
     vocabulary, the hidden states, the norms' weights and eh_proj's are the same on every rank, as sglang's
-    ranks hold them, so they are drawn on the CPU; each rank's rows of the table are its own. All normal, but
-    eh_proj's weight, normal over its columns' count, as a linear's is. The weights are the same in every
-    group.
+    ranks hold them, so every rank draws them from the seed; each rank's rows of the table are its own.
+    All normal, but eh_proj's weight, normal over its columns' count, as a linear's is. The weights are the
+    same in every group.
     """
 
     def generate(self, workload: Workload, seed: int) -> list[dict[str, Any]]:
@@ -34,22 +34,20 @@ class Glm53NextnEntryInitializer(Initializer):
             device=device,
             generator=torch.Generator(device=device).manual_seed(seed + 1 + rank),
         ).to(dtypes["embed_weight"])
-        draw = torch.Generator().manual_seed(seed)  # on the CPU, so the same on every rank
+        draw = torch.Generator(device=device).manual_seed(seed)  # the same on every rank
         weights = {
-            "enorm_weight": _normal(draw, d_model).to(device, dtypes["enorm_weight"]),
-            "hnorm_weight": _normal(draw, d_model).to(device, dtypes["hnorm_weight"]),
-            "eh_proj_weight": (_normal(draw, d_model, eh_cols) * eh_cols**-0.5).to(
-                device, dtypes["eh_proj_weight"]
-            ),
+            "enorm_weight": _normal(draw, d_model).to(dtypes["enorm_weight"]),
+            "hnorm_weight": _normal(draw, d_model).to(dtypes["hnorm_weight"]),
+            "eh_proj_weight": (_normal(draw, d_model, eh_cols) * eh_cols**-0.5).to(dtypes["eh_proj_weight"]),
         }
         vocab = sizes["ranks"] * sizes["vocab_rows"]
         groups = []
         for rows in _rows(workload):
-            tokens = torch.randint(vocab, (rows,), dtype=dtypes["input_ids"], device="cpu", generator=draw)
-            hidden = _normal(draw, rows, d_model).to(device, dtypes["hidden_states"])
+            tokens = torch.randint(vocab, (rows,), dtype=dtypes["input_ids"], device=device, generator=draw)
+            hidden = _normal(draw, rows, d_model).to(dtypes["hidden_states"])
             groups.append(
                 {
-                    "input_ids": tokens.to(device),
+                    "input_ids": tokens,
                     "hidden_states": hidden,
                     "embed_weight": table,
                     **weights,
@@ -60,7 +58,7 @@ class Glm53NextnEntryInitializer(Initializer):
 
 
 def _normal(draw: torch.Generator, *shape: int) -> torch.Tensor:
-    return torch.randn(shape, device="cpu", generator=draw)
+    return torch.randn(shape, device=draw.device, generator=draw)
 
 
 def _rows(workload: Workload) -> list[int]:

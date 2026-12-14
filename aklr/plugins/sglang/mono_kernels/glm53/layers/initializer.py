@@ -54,7 +54,7 @@ class Glm53LayerInitializer(Initializer):
         [[4, 18]]
         [[4, 3000], [4, 40]]
 
-    The same on every rank, drawn on the CPU from the seed: the stream, the rows' positions, slots, page
+    The same on every rank, drawn from the seed alone: the stream, the rows' positions, slots, page
     tables and lengths, the KV cache and the index cache (sglang's ranks hold the same entries: qkv_a and
     the indexer are replicated), the rotary tables, the norms, qkv_a, the indexer's weights, the router and
     its bias. Each rank's own: q_b, w_kc, w_vc, o_proj and the experts or the dense MLP, its shard of them.
@@ -102,31 +102,31 @@ class Glm53LayerInitializer(Initializer):
         groups = []
         for step in steps:
             inputs = _step_inputs(step, n, draws.shared, all_pages, indexes, handed, span)
-            group = {name: value.to(draws.device) for name, value in inputs.items()} | weights
+            group = inputs | weights
             groups.append({name: group[name] for name in names})
         return groups
 
 
 class _Draws:
-    """The two generators a rank draws its tensors from, and the draws made of them: shared is on the CPU and
-    seeded alike on every rank, own is on the device and seeded by the rank.
+    """The two generators a rank draws its tensors from, both on its device, and the draws made of them:
+    shared is seeded alike on every rank, and so draws the same values on each; own is seeded by the rank.
     """
 
     def __init__(self, seed: int) -> None:
         self.device = torch.get_default_device()
         rank = torch.distributed.get_rank()
-        self.shared = torch.Generator().manual_seed(seed)  # on the CPU, so the same on every rank
+        self.shared = torch.Generator(device=self.device).manual_seed(seed)  # the same on every rank
         self.own = torch.Generator(device=self.device).manual_seed(seed + 1 + rank)
 
     def normal(self, *shape: int, of: torch.Generator) -> torch.Tensor:
-        return torch.randn(*shape, generator=of, device=of.device).to(self.device)
+        return torch.randn(*shape, generator=of, device=self.device)
 
     def norm_weight(self, size: int, dtype: torch.dtype = torch.bfloat16) -> torch.Tensor:
         return (1 + 0.1 * self.normal(size, of=self.shared)).to(dtype)
 
     def gained(self, scale: torch.Tensor, of: torch.Generator, most: float) -> torch.Tensor:
-        log2 = most - GAIN_SPAN * torch.rand(scale.shape, generator=of, device=of.device)
-        return scale * torch.pow(2.0, log2).to(scale.device)
+        log2 = most - GAIN_SPAN * torch.rand(scale.shape, generator=of, device=self.device)
+        return scale * torch.pow(2.0, log2)
 
     def fp8_weights(
         self, count: int, rows: int, cols: int, of: torch.Generator, most: float = 0.0
@@ -226,7 +226,7 @@ def _router_span(weights: dict[str, torch.Tensor]) -> tuple[torch.Tensor, torch.
     """(router, onto): the router's rows as the stream meets them, past post_norm's weight, and what turns
     logits into the stream that has them.
     """
-    router = (weights["router_weight"].float() * weights["post_norm_weight"].float()).cpu()
+    router = weights["router_weight"].float() * weights["post_norm_weight"].float()
     return router, torch.linalg.solve(router @ router.T, router)
 
 
@@ -239,10 +239,10 @@ def _step_inputs(
     handed: bool,
     span: tuple[torch.Tensor, torch.Tensor] | None,
 ) -> dict[str, torch.Tensor]:
-    """What a step gives a layer, on the CPU: its rows' stream, positions, slots, and its page table, lengths
-    or top-k where the layer takes them. span is _router_span's of a layer with experts.
+    """What a step gives a layer, on shared's device: its rows' stream, positions, slots, and its page
+    table, lengths or top-k where the layer takes them. span is _router_span's of a layer with experts.
     """
-    d_model = n["d_model"]
+    d_model, device = n["d_model"], shared.device
     rows = sum(q for q, _ in step)
     used = [-(-kv // INDEX_PAGE) for _, kv in step]  # each request's pages that hold keys
     max_pages = n["max_pages"] if indexes else max(used)
@@ -253,18 +253,18 @@ def _step_inputs(
         )
     if sum(used) > all_pages - 1:
         raise ValueError(f"{step}: {sum(used)} pages, more than the {all_pages - 1} there are")
-    pages = 1 + torch.randperm(all_pages - 1, generator=shared, device="cpu")  # 0 is sglang's padding
-    tables = torch.zeros(len(step), max_pages, dtype=torch.int32, device="cpu")
+    pages = 1 + torch.randperm(all_pages - 1, generator=shared, device=device)  # 0 is sglang's padding
+    tables = torch.zeros(len(step), max_pages, dtype=torch.int32, device=device)
     first = 0
     for r, count in enumerate(used):
         tables[r, :count] = pages[first : first + count].to(torch.int32)
         first += count
-    positions = torch.cat([torch.arange(kv - q, kv, device="cpu") for q, kv in step])
+    positions = torch.cat([torch.arange(kv - q, kv, device=device) for q, kv in step])
     of_request = torch.repeat_interleave(
-        torch.arange(len(step), device="cpu"), torch.tensor([q for q, _ in step], device="cpu")
+        torch.arange(len(step), device=device), torch.tensor([q for q, _ in step], device=device)
     )
     page_table = tables[of_request]
-    slots = page_table[torch.arange(rows, device="cpu"), positions // INDEX_PAGE].long() * INDEX_PAGE
+    slots = page_table[torch.arange(rows, device=device), positions // INDEX_PAGE].long() * INDEX_PAGE
     inputs = {
         "positions": positions,
         "out_cache_loc": slots + positions % INDEX_PAGE,
@@ -276,15 +276,15 @@ def _step_inputs(
     if span is not None:
         router, onto = span
         experts = torch.stack(
-            [torch.randperm(n["routed"], generator=shared, device="cpu")[:ROUTED] for _ in range(rows)]
+            [torch.randperm(n["routed"], generator=shared, device=device)[:ROUTED] for _ in range(rows)]
         )
         least, most = ROUTE_LOGITS
-        drawn = least + (most - least) * torch.rand(rows, ROUTED, generator=shared, device="cpu")
-        logits = torch.zeros(rows, n["routed"], device="cpu").scatter_(1, experts, drawn)
-        stream = torch.randn(rows, d_model, generator=shared, device="cpu")
+        drawn = least + (most - least) * torch.rand(rows, ROUTED, generator=shared, device=device)
+        logits = torch.zeros(rows, n["routed"], device=device).scatter_(1, experts, drawn)
+        stream = torch.randn(rows, d_model, generator=shared, device=device)
         stream = stream - (stream @ router.T - logits) @ onto
     else:
-        stream = torch.randn(rows, d_model, generator=shared, device="cpu")
+        stream = torch.randn(rows, d_model, generator=shared, device=device)
     inputs["hidden_states"] = stream.to(torch.bfloat16)
     return inputs
 
@@ -294,12 +294,12 @@ def _handed_on(page_table: torch.Tensor, seq_lens: torch.Tensor, draw: torch.Gen
     INDEX_TOPK, the slots of that many of them, drawn, in the order drawn; of another, every key's slot in
     order, then -1.
     """
-    top = torch.full((len(page_table), INDEX_TOPK), -1, dtype=torch.int32, device="cpu")
+    top = torch.full((len(page_table), INDEX_TOPK), -1, dtype=torch.int32, device=draw.device)
     for r, keys in enumerate(seq_lens.tolist()):
         if keys > INDEX_TOPK:
-            taken = torch.randperm(keys, generator=draw, device="cpu")[:INDEX_TOPK]
+            taken = torch.randperm(keys, generator=draw, device=draw.device)[:INDEX_TOPK]
         else:
-            taken = torch.arange(keys, device="cpu")
+            taken = torch.arange(keys, device=draw.device)
         top[r, : len(taken)] = page_table[r, taken // INDEX_PAGE] * INDEX_PAGE + (taken % INDEX_PAGE).int()
     return top
 

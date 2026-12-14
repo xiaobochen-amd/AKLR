@@ -30,11 +30,11 @@ class Glm53HeadInitializer(Initializer):
             generator=torch.Generator(device=device).manual_seed(seed + 1 + rank),
         )
         head = (head / d_model**0.5).to(lm_head_weight.dtype)
-        draw = torch.Generator().manual_seed(seed)  # on the CPU, so the same hidden states on every rank
+        draw = torch.Generator(device=device).manual_seed(seed)  # the same hidden states on every rank
         groups = []
         for rows in _rows(workload):
-            hidden = torch.randn(rows, d_model, device="cpu", generator=draw).to(hidden_states.dtype)
-            groups.append({"hidden_states": hidden.to(device), "lm_head_weight": head})
+            hidden = torch.randn(rows, d_model, device=device, generator=draw).to(hidden_states.dtype)
+            groups.append({"hidden_states": hidden, "lm_head_weight": head})
         return groups
 
 
