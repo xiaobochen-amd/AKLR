@@ -13,7 +13,7 @@
 | `sglang/models/` | 某个模型自己的层 | 没有 | 还没加 |
 | `vllm/custom_ops/` | vLLM 的一个算子类 | 有 | 已有 |
 | `vllm/pluggable_layers/` | vLLM 的一个层的类 | 有 | 已有 |
-| `vllm/models/` | 一个模型自己的一切 | 边界有，里面归模型自己 | 已有，模型由我们的类来搭，计算还是 vLLM 的，整步接管还没做 |
+| `vllm/models/` | 一个模型自己的一切 | 边界有，里面归模型自己 | 已有：GLM-5.3。MoE 是我们的块；整步接管（`--monokernel`）接 1 到 16 行的 decode 步，embedding 和解码层是我们的 kernel |
 
 用法和规则见 [aiter/README.md](aiter/README.md)、[sglang/README.md](sglang/README.md)、[vllm/README.md](vllm/README.md)。
 

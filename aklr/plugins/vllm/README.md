@@ -265,10 +265,11 @@ models/glm53/
 │
 └── mono/                 整步的块，自成一体。里面和 sglang/mono_kernels/glm53/ 一样
     ├── README.md
-    ├── __init__.py       对照开关的名字，启动时给每种模块选好 kernel
+    ├── __init__.py       对照开关的名字，choose_kernels：给一种模块选好 kernel
     ├── spec.py           MonoRunner：跑一步。config_disable_reasons：这台服务哪里不支持
     ├── check.py          对照开关
-    └── embed/            一种模块一个目录，里面是它的 Operator：token embedding
+    ├── embed/            一种模块一个目录，里面是它的 Operator：token embedding
+    └── layers/           三种解码层的 Operator，写在一个目录里
 ```
 
 - 解码层里的块，不管多大，都放在 `layers/` 里。
@@ -379,20 +380,20 @@ class AklrGlm53MoEFp8(AklrGlm53MoE):                   # 权重是 FP8 的 MoE
 | 多支持一种权重格式 | `layers/moe/` 里加一个子类和它的 Operator；`model.py` 的 `MOES` 里加上它 |
 | 多一块，如 attention | 新建 `layers/attention/`；`AklrGlm53DecoderLayer.__init__` 里放 attention 的那一处 |
 | 把块做大，跨出一个类。如 MoE 连同它后面的多卡求和、norm | `AklrGlm53DecoderLayer` 写自己的 `forward` |
-| mono 多接一种模块，如解码层 | 见 [models/glm53/mono/README.md](models/glm53/mono/README.md) 第 4 节 |
+| mono 多接一种模块，如最后的 norm | 见 [models/glm53/mono/README.md](models/glm53/mono/README.md) 第 4 节 |
 
 ### 4.7 一步推理怎么走
 
 | 这一步 | 谁管 |
 |---|---|
-| 启动时加了 `--monokernel`，这一步是 mono 接的：纯 decode，16 行以内 | `mono/` 的 `MonoRunner.forward`，一个模块一个模块地跑 |
+| 启动时加了 `--monokernel`，这一步是 mono 接的：纯 decode，16 行以内。开了 MTP 时，主模型的 verify 步也算 | `mono/` 的 `MonoRunner.forward`，一个模块一个模块地跑 |
 | 别的步子，或者没加 `--monokernel` | 走 vLLM 的 `forward` |
 | 走 vLLM 的代码时，走到我们的一块 | 有合格的 kernel 就跑 kernel，没有就跑 vLLM 原来的算法 |
 | 配置不支持的块 | 那个位置本来就是 vLLM 的类 |
 
 ### 4.8 mono
 
-mono 是最大的一块：接管一整步，从 embedding 到最后的 norm。它的文档是 [models/glm53/mono/README.md](models/glm53/mono/README.md)，做法和 SGLang 那边的 `mono_kernels/` 一样。这里只讲它怎么接进 `model.py`。
+mono 是最大的一块：接管一整步。embedding 和 78 个解码层跑我们的 kernel，最后的 norm 还是 vLLM 的。它的文档是 [models/glm53/mono/README.md](models/glm53/mono/README.md)，做法和 SGLang 那边的 `mono_kernels/` 一样。这里只讲它怎么接进 `model.py`。
 
 SGLang 有官方的 mono-kernel 入口，vLLM 没有：`--monokernel` 只是一个开关，vLLM 自带的各个模型自己读它。所以入口做的三件事，由 `AklrGlm53Model` 做：
 
@@ -409,7 +410,7 @@ class AklrGlm53Model(DeepseekV32Model):
 
     def process_weights_after_loading(self):       # vLLM 在权重加载、处理完以后调
         if self.monokernel:
-            self.mono = mono_spec.build(self)                       # 2 选好 kernel，得到 MonoRunner
+            self.mono = mono_spec.build(self)                       # 2 得到 MonoRunner，embedding 的 kernel 这时选好
 
     def forward(self, input_ids, positions, intermediate_tensors=None, inputs_embeds=None):
         if self.mono is not None and self.mono.supports_step(positions, inputs_embeds):   # 3 这一步交不交
@@ -418,6 +419,8 @@ class AklrGlm53Model(DeepseekV32Model):
 ```
 
 `mono_spec` 是 `mono/spec.py`：`config_disable_reasons`、`build`、`MonoRunner` 都在里面。`model.py` 里和 mono 有关的只有上面这些。
+
+解码层的 kernel 不在 `build` 里选，在第一个交给 mono 的步选：vLLM 在模型搭好以后才建层的 cache。
 
 mono 和别的块（4.3）有两处不同：
 
