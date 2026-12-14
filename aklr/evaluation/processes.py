@@ -17,7 +17,7 @@ R = TypeVar("R")
 
 # one stuck would keep the evaluation waiting for ever
 EACH_TIMEOUT_S = 3600  # a process of run_each's, a kernel's every workload going through a task in it
-GROUP_TIMEOUT_S = 300  # a group of run_group's
+GROUP_TIMEOUT_S = 600  # a group of run_group's
 
 
 def run_each(
