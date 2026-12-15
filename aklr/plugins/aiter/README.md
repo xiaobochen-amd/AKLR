@@ -25,6 +25,12 @@ plugin.status()["enabled"]   # ('aklr',)
 plugin.validate("aklr")      # 每个 op 是 'ok'，problems 是空的
 ```
 
+加 `AKLR_LOG_LEVEL=INFO`，日志里会写出接管了什么，没接管的写原因：
+
+```
+aiter.gemm_a8w8_blockscale@1 serves aiter's gemm_a8w8_blockscale, version 1
+```
+
 开关：
 
 | 环境变量 | 作用 | 默认 |
@@ -53,9 +59,10 @@ aiter/gemm/
 
 不用改这个目录以外的文件。
 
-**第 2 步：写 Operator。** 名字写成 `aiter.<op>@<版本>`，AKLR 按名字知道它接管哪个 op，不用另外声明。op 名和版本见 [PLUGIN_LIST.md](PLUGIN_LIST.md) 的"aiter plugin"一栏。输入必须和 aiter 这个函数的参数一样：名字、顺序。
+**第 2 步：写 Operator，在它上面用 `@aiter_op` 声明它接管哪个 op。** 输入必须和 aiter 这个函数的参数一样：名字、顺序。
 
 ```python
+@aiter_op(target="gemm_a8w8_blockscale", op_version=1, version=">=0.1.30")
 class GemmA8W8Blockscale(Operator):
     name = "aiter.gemm_a8w8_blockscale@1"
     requires = {"aiter": ">=0.1.30"}
@@ -64,6 +71,12 @@ class GemmA8W8Blockscale(Operator):
     baseline = GemmA8W8BlockscaleBaseline
     initializer = GemmA8W8BlockscaleInitializer
 ```
+
+- `target`：aiter plugin 里的 op 名。
+- `op_version`：aiter 给这个 op 编的版本号。aiter 改了这个函数的参数或算法，就把它加一。aiter 问的是"这个 op 的这个版本你接不接"，所以函数变了以后 AKLR 自动不接；函数没变，aiter 升级后 kernel 照样可用。
+- `version`：这个 Operator 给哪些版本的 aiter 用。
+- op 名和它的版本号见 [PLUGIN_LIST.md](PLUGIN_LIST.md) 的"aiter plugin"一栏。
+- Operator 的名字按惯例写成 `aiter.<op>@<版本>`，它只是名字，接管哪个 op 由 `@aiter_op` 决定。
 
 **第 3 步：写 Reference、Baseline、Initializer。**
 
@@ -86,10 +99,10 @@ python -m aklr evaluate \
 ## 3 规则
 
 1. 只能接 aiter plugin 能换的 op：[PLUGIN_LIST.md](PLUGIN_LIST.md) 里"aiter plugin"一栏有 ✓ 或 ◐ 的。◐ 的只有一部分调用会交给 AKLR。
-2. Operator 的名字是 `aiter.<op>@<版本>`，op 名和版本和 aiter 的一致。不一致的，aiter 不会把调用交过来，`plugin.validate("aklr")` 会报出来。
+2. `@aiter_op` 里的 op 名和版本号和 aiter 的一致。不一致的，aiter 不会把调用交过来，`plugin.validate("aklr")` 会报出来。
 3. Operator 的输入必须和 aiter 这个函数的参数一致：名字、顺序。启用时检查，不一致的报错：vLLM 起不来；SGLang 把这个错误记进启动日志，照常启动，AKLR 不生效。
-4. 一个 op 的一个版本只能由一个 Operator 接管。
-5. 只有 Operator 的 `requires` 和装的 aiter 相符时才接管。
+4. 一个 op 的一个版本只能由一个 Operator 接管，两个都声明的报错。
+5. 只有 `@aiter_op` 的 `version` 和 Operator 的 `requires` 都和装的库相符时才接管。
 
 ## 4 工作方式
 

@@ -12,17 +12,18 @@ from typing import Any
 from aiter import plugin
 
 from aklr.core import runtime
+from aklr.core.logger import logger
 from aklr.core.operator import Operator
 from aklr.core.platform.env import env_flag
 from aklr.core.platform.versions import unsatisfied_requirements
-from aklr.plugins import all_operators
+from aklr.plugins.aiter import declared_ops
 
 
 class Provider:
-    """Serves the aiter functions that the operators under aklr/plugins/aiter follow, those whose requires the
-    installed aiter meets: aiter.<function>@<version> serves <function> at that version. An operator whose
-    inputs are not the function's parameters raises. Serves nothing with AKLR_PLUGIN or AKLR_PLUGIN_AITER
-    at 0.
+    """Serves the ops declared with aiter_op under aklr/plugins/aiter, those whose aiter versions and whose
+    operator's requires the installed libraries meet; the log tells which, and why not the others. An
+    operator whose inputs are not its op's function's parameters raises, and so does an op at a version
+    that two operators name. Serves nothing with AKLR_PLUGIN or AKLR_PLUGIN_AITER at 0.
     """
 
     name = "aklr"
@@ -31,12 +32,21 @@ class Provider:
     def __init__(self) -> None:
         on = env_flag("AKLR_PLUGIN") and env_flag("AKLR_PLUGIN_AITER")
         self.operators: dict[tuple[str, int], type[Operator]] = {}
-        for operator in all_operators().values() if on else ():
-            if not operator.name.startswith("aiter.") or unsatisfied_requirements(operator.requires):
+        for op in declared_ops() if on else ():
+            # once each: the two mostly miss the same version
+            unsatisfied = dict.fromkeys(
+                unsatisfied_requirements({"aiter": op.version})
+                + unsatisfied_requirements(op.operator.requires)
+            )
+            if unsatisfied:  # logged once: aiter makes a provider of its own after AKLR's
+                logger.info("%s is not served: %s", op.operator.name, "; ".join(unsatisfied), once=True)
                 continue
-            function, version = _function_and_version(operator.name)
-            _check(operator, function)
-            self.operators[function, version] = operator
+            if (op.target, op.op_version) in self.operators:
+                raise ValueError(f"aiter's {op.target} at version {op.op_version} is named by two operators")
+            _check(op.operator, op.target)
+            self.operators[op.target, op.op_version] = op.operator
+            served = (op.operator.name, op.target, op.op_version)
+            logger.info("%s serves aiter's %s, version %d", *served, once=True)
         self.op_versions: dict[str, set[int]] = {}
         for function, version in self.operators:
             self.op_versions.setdefault(function, set()).add(version)
@@ -57,12 +67,6 @@ class Provider:
                 run=choice.run,
             )
         return self._candidates[key]
-
-
-def _function_and_version(name: str) -> tuple[str, int]:
-    """The aiter function an operator follows, and its version: aiter.gemm@2 -> (gemm, 2)."""
-    function, _, version = name.removeprefix("aiter.").rpartition("@")
-    return function, int(version)
 
 
 def _check(operator: type[Operator], function: str) -> None:

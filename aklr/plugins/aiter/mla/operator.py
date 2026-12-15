@@ -4,6 +4,7 @@
 import torch
 
 from aklr.core.operator import Axis, Definition, Operator, Scalar, Tensor
+from aklr.plugins.aiter import aiter_op
 from aklr.plugins.aiter.mla.baseline import MlaDecodeFwdBaseline
 from aklr.plugins.aiter.mla.initializer import MlaDecodeFwdInitializer
 from aklr.plugins.aiter.mla.reference import MlaDecodeFwdReference
@@ -49,6 +50,7 @@ def unused_scalar(description: str) -> Scalar:
     return Scalar(type=type(None), values=(None,), description=description, optional=True, default=None)
 
 
+@aiter_op(target="mla_decode_fwd", op_version=1, version=">=0.1.30")
 class MlaDecodeFwd(Operator):
     """aiter's MLA attention of a decode step."""
 

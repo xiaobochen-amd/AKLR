@@ -1,17 +1,65 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
+"""aiter's ops that AKLR serves. Each is an op of aiter's plugin interface, and an operator serving it is
+that op's function: its inputs are the function's parameters. Which op an operator is, its own operator.py
+says, with aiter_op above the class; the Operator itself knows nothing of aiter's plugins.
+"""
+
+import importlib
+import pkgutil
+from collections.abc import Callable
+from dataclasses import dataclass
 from importlib.util import find_spec
+from typing import TypeVar
 
 from aklr.core.logger import logger
+from aklr.core.operator import Operator
 from aklr.core.platform.env import env_flag
+
+
+@dataclass(frozen=True, kw_only=True)
+class AiterOp:
+    """An operator serving one of aiter's ops."""
+
+    target: str  # the op, by aiter's name of it: gemm_a8w8_blockscale
+    op_version: int  # aiter's version of the op, which it raises when the function changes
+    operator: type[Operator]
+    version: str  # the aiter versions the operator is written for, as a requires has them: ">=0.1.30"
+
+
+T = TypeVar("T", bound=type[Operator])
+_declared: list[AiterOp] = []
+
+
+def aiter_op(*, target: str, op_version: int, version: str) -> Callable[[T], T]:
+    """Above an Operator in its operator.py: declares that it serves aiter's op target at op_version, in
+    these versions of aiter. The operator is left as it is.
+    """
+
+    def declare(operator: T) -> T:
+        _declared.append(AiterOp(target=target, op_version=op_version, operator=operator, version=version))
+        return operator
+
+    return declare
+
+
+def declared_ops() -> list[AiterOp]:
+    """The ops of the operators defined under this directory, in the operator.py of each directory that has
+    one, which are imported for it. An op declared elsewhere is not among them.
+    """
+    for module in pkgutil.iter_modules(__path__, f"{__name__}."):
+        if module.ispkg and find_spec(f"{module.name}.operator"):
+            importlib.import_module(f"{module.name}.operator")
+    return [op for op in _declared if op.operator.__module__.startswith(f"{__name__}.")]
 
 
 def enable_aiter_provider(source: str) -> None:
     """Enables AKLR's aiter provider in this process, ahead of the providers already enabled; source is what
     aiter records as having enabled it. Does nothing with AKLR_PLUGIN or AKLR_PLUGIN_AITER at 0, or without an
     aiter that has plugins (before 0.1.30); an aiter that fails to import raises, and so does an operator
-    whose inputs are not its aiter function's parameters. Calling it again changes nothing.
+    whose inputs are not its op's function's parameters, or an op two operators name. Calling it again
+    changes nothing.
     """
     if not (env_flag("AKLR_PLUGIN") and env_flag("AKLR_PLUGIN_AITER")):
         return

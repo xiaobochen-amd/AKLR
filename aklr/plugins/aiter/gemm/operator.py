@@ -6,6 +6,7 @@ from typing import Any
 import torch
 
 from aklr.core.operator import Axis, Definition, Operator, Scalar, Tensor
+from aklr.plugins.aiter import aiter_op
 from aklr.plugins.aiter.gemm.baseline import GemmA8W8BlockscaleBaseline, GemmA8W8BlockscaleBpreshuffleBaseline
 from aklr.plugins.aiter.gemm.initializer import (
     GemmA8W8BlockscaleBpreshuffleInitializer,
@@ -27,6 +28,7 @@ n_blocks = Axis(name="n_blocks", description="ceil(n / 128): one scale per 128 r
 k_blocks = Axis(name="k_blocks", description="ceil(k / 128): one scale per 128 values along k")
 
 
+@aiter_op(target="gemm_a8w8_blockscale_bpreshuffle", op_version=2, version=">=0.1.30")
 class GemmA8W8BlockscaleBpreshuffle(Operator):
     """aiter's fp8 GEMM with block scales, on a weight shuffled beforehand."""
 
@@ -84,6 +86,7 @@ class GemmA8W8BlockscaleBpreshuffle(Operator):
         return _out(call)
 
 
+@aiter_op(target="gemm_a8w8_blockscale", op_version=1, version=">=0.1.30")
 class GemmA8W8Blockscale(Operator):
     """aiter's fp8 GEMM with block scales."""
 
