@@ -137,7 +137,7 @@ class SiluAndMul(Operator):
 class AklrSiluAndMul(SiluAndMul):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self._dispatch = dispatcher(operator.SiluAndMul, fallback=lambda x: SiluAndMul.forward(self, x))  # 每个对象建一次
+        self._dispatch = dispatcher(operator.SiluAndMul, fallback=super().forward)  # 每个对象建一次
 
     def forward(self, x):
         return self._dispatch(x)

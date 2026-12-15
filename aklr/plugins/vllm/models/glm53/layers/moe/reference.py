@@ -24,9 +24,7 @@ class Glm53MoEFp8Reference(Reference):
     FP8 scheme quantizes it (_fp8_linear); output is the weighted sum, in bf16.
     """
 
-    # two implementations round an expert's fp8 inputs from values rounded at other points, which flips
-    # some fp8 codes: vLLM's own output is 35 to 41 dB from this one, and 43 to 47 dB from its own of
-    # another call
+    # two right kernels round an expert's fp8 inputs at other points: vLLM's own is 35 to 41 dB from this
     criteria = {"output": {torch.bfloat16: SNRCriterion(min_db=30)}}
 
     def run(
@@ -62,10 +60,7 @@ class Glm53MoEMxfp4Reference(Reference):
     rounded to bf16 between; output is the weighted sum, in bf16.
     """
 
-    # an MXFP4 input has 8 magnitudes, so a rule of its own shows: vLLM's own output is 47 to 51 dB from
-    # this one, as far as from its own of another call; with the second linear's input rounded to bf16
-    # first it is 26 to 35 dB, and with a block's scale rounded as the checkpoint names it (Quark's even)
-    # 20 to 23 dB
+    # vLLM's own output is 47 to 51 dB from this reference
     criteria = {"output": {torch.bfloat16: SNRCriterion(min_db=40)}}
 
     def run(

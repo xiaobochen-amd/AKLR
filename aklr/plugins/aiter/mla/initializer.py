@@ -19,9 +19,7 @@ SCHEDULE = (
     "reduce_partial_map",
 )
 MAX_ROWS = 16384  # the most rows vLLM batches (max_num_batched_tokens), which it sizes aiter's schedule for
-# the KV cache's sizes. triton compiles a kernel one way for a cache within 2 GB and another past it, so one
-# of each: what a timing rotates through, its calls each reading entries of their own (the vLLM recorded has
-# 1.4 GB), and 4 GB, as a larger server has
+# the KV cache's sizes: triton compiles a kernel one way for a cache within 2 GB and another past it
 CACHES_MB = (ROTATING_BUFFER_MB, 4096)
 
 

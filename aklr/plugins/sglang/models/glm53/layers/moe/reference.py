@@ -20,10 +20,7 @@ class Glm53MoEFp8Reference(Reference):
     FP8 scheme quantizes it (_fp8_linear); output is the weighted sum, in bf16.
     """
 
-    # AKLR's floor for fp8 (e4m3), 25 dB. Two implementations round an expert's fp8 inputs from values
-    # rounded at other points, which flips some fp8 codes: a server's own output is 35.6 to 46.0 dB from
-    # this one (MI300X, two GPUs' layer 3, 1 to 32768 tokens), and sglang's own code on the Initializer's
-    # inputs 34.1 to 40.4 dB. aiter's fused MoE is also 43 to 58 dB from its own output of another call
+    # two right kernels round an expert's fp8 inputs at other points: sglang's own is 34 to 46 dB from this
     criteria = {"output": {torch.bfloat16: FP8_E4M3_SNR}}
 
     def run(

@@ -275,13 +275,7 @@ def model_disable_reasons(model: Any, hf_config: Any, copies: dict) -> list[str]
     return reasons
 
 
-# The kernel of the layer's input against sglang's own: the most two values are apart. Measured, some 4
-# values in 1000 differ, by a bf16 step (0.0156 where a value is between 2 and 4): the kernel sums in
-# another order. The output layer's as the target's (spec.py).
-# The layer's kernel against sglang's own layer: the relative error of the stream a row is left with.
-# Served, the worst row of a step was 0.24 (12.4 dB). It is more than a target layer's 0.18 though the
-# kernels are the same: the draft layer adds twice the stream it is given, a target layer a third of it, so
-# the same error in what a layer adds is more of the stream.
+# the most a kernel may be from sglang's own, which sums in another order; the worst layer served was 0.24
 NUMERICS = Numerics(
     kind=NumericsKind.TOLERANCE,
     bounds={"entry.out.max_abs": 0.02, "layer.out.rel": 0.35, "head.logits.rel": 0.01},

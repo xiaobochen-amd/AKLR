@@ -33,10 +33,7 @@ VERIFY_ROWS = 4  # rows of one request in a step: MTP's verify, the token and it
 ROUTED = 8  # routed experts a row
 ROUTED_SCALE = 2.5  # routed_scaling_factor
 KEY_AMAX_FLOOR, QUERY_AMAX_FLOOR = 1e-4, 1e-10  # of the amax an index key's and an index head's scale is from
-# The index scores two right kernels may order either way, as a share of the row's largest |score|: a sum
-# in another order moves a value's E4M3 by a step (6 to 12% of it), and a head's dot product by percents.
-# Measured on MI355X at 8 ranks over 48 workloads: sglang's own top-k took slots up to 4.9% below the
-# reference's 2048th score, a kernel's 1.5%.
+# index scores this close, as a share of the row's largest |score|, two right kernels may order either way
 SWAP_WIDTH = 2**-4
 
 

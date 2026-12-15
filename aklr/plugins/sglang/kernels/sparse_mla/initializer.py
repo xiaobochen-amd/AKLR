@@ -10,9 +10,7 @@ import torch
 from aklr.core.operator import FixedValue, Initializer, Scalar, ScalarValue, TensorValue, Workload
 from aklr.core.operator.baseline import ROTATING_BUFFER_MB
 
-# the KV cache's sizes. triton compiles a kernel one way for a cache within 2 GB and another past it, so one
-# of each: what a timing rotates through, its calls each reading entries of their own (the sglang recorded
-# has 1.8 GB), and 4 GB, as a larger server has
+# the KV cache's sizes: triton compiles a kernel one way for a cache within 2 GB and another past it
 CACHES_MB = (ROTATING_BUFFER_MB, 4096)
 
 

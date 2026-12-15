@@ -26,19 +26,10 @@ KV_SLOTS = 65536
 N_POSITIONS = 8192
 ROPE_BASE = 8000000.0  # GLM-5.3's
 EXPERTS_AT_ONCE = 32
-# A weight's size: each 128 x 128 block's scale (and w_kc's and w_vc's one) is that of unit gain times
-# 2 ** u, u uniform over GAIN_SPAN below the weight's most. The scales are drawn below unit gain: at unit
-# gain the experts add twice the stream to it, and the fp8 rounding of their inputs turns
-# any two right kernels' last bits into percents of layer_out. q_b and the absorb weights are drawn an octave
-# higher, at unit gain in the mean, which keeps the attention at a tenth of the stream. It can be no more
-# and layer_out still be judged: sglang rounds the attention's query to E4M3, so two right attentions are
-# some 26 dB apart.
+# a weight block's scale is that of unit gain times 2 ** u, u uniform over GAIN_SPAN below the weight's most
 GAIN_SPAN = 3.0
-ATTENTION_MOST = 1.0
-# A row's 8 routed experts are its own draw: its stream is moved within the router's rows' span so that
-# those experts' logits are drawn in ROUTE_LOGITS and the others' are 0. Of a normal stream's 256 scores the
-# 8th and the 9th are often a thousandth apart, less than sglang's bf16 router GEMM is from the exact
-# product, and a row routed to another expert is another row.
+ATTENTION_MOST = 1.0  # the most of q_b and the absorb weights; the others' is 0
+# a row's routed experts' logits are drawn in this span and the others' are 0: no rounding changes a route
 ROUTE_LOGITS = (2.5, 4.5)
 
 

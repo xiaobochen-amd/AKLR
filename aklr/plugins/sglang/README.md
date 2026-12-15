@@ -41,6 +41,11 @@ aklr.plugins.sglang.monokernels.glm53.spec:SPEC serves the steps of GlmMoeDsaFor
 | `models/` | 一个模型的模型类：SGLang 按架构名建模型时，建的是我们的类。模型里的块可以换成我们的 | 装好就生效 | 第 5 节 |
 | `monokernels/` | 一个模型的整步推理 | 启动 SGLang 时加 `--enable-amd-monokernel` | [monokernels/README.md](monokernels/README.md) |
 
+`layers/` 和 `models/` 都是把 SGLang 的类换成我们的，分工不同：
+
+- `layers/`：各模型共用的类。换的是这个类本身，所有用到它的模型都生效。
+- `models/`：一个模型自己的东西。按架构名换模型类，只影响这一个模型。一个模型一份代码，可以只为它做到最好；两个模型各接各的，互不相干。
+
 要加新的 kernel，先看它属于哪一种，再看对应的文档。能接什么、接了什么，见 [PLUGIN_LIST.md](PLUGIN_LIST.md)。
 
 SGLang 调用的 aiter 函数不在这里，由 AKLR 的 aiter plugin 接管（`aklr/plugins/aiter`）。这个 plugin 加载时会一并启用它。
@@ -56,6 +61,7 @@ SGLang 调用的 aiter 函数不在这里，由 AKLR 的 aiter plugin 接管（`
    - 把一个 Operator 拆到多个钩子上，在钩子之间传递状态。
    - 挂在构造函数或录制 CUDA graph 的函数上。
    - 绕过 Operator 直接调用 kernel。
+4. 例外只有一处：`monokernels/` 在建 mono kernel 时把 SGLang 的 logits processor 的 `_get_logits` 换成自己的。SGLang 在 logits processor 内部算 logits，没有参数能把算好的交进去。见 [monokernels/README.md](monokernels/README.md)。
 
 ## 4 工作方式
 

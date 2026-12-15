@@ -10,10 +10,7 @@ from aklr.core.operator.criteria import FP32_TOLERANCE, SNRCriterion
 
 CHUNK_VALUES = 2**28  # fp32 values of KV gathered at once: 1 GB
 
-# aiter's own kernel against this reference (MI355X, 0.1.30): 37.5 to 38.5 dB on 34 steps of the AgentX
-# trace, every row 2048 KV, no element of o beyond 1%; 36 to 41 dB on rows of 1 to 18 KV, 5 to 8% of o
-# beyond 1%
-O_SNR = SNRCriterion(min_db=30)
+O_SNR = SNRCriterion(min_db=30)  # aiter's own kernel is 36 to 41 dB from this reference
 
 
 class MlaDecodeFwdReference(Reference):

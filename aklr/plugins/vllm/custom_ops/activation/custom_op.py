@@ -17,7 +17,7 @@ class AklrSiluAndMul(SiluAndMul):  # type: ignore[misc]  # vLLM's class, not ins
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
-        self._dispatch = dispatcher(operator.SiluAndMul, fallback=lambda x: SiluAndMul.forward(self, x))
+        self._dispatch = dispatcher(operator.SiluAndMul, fallback=super().forward)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self._dispatch(x)

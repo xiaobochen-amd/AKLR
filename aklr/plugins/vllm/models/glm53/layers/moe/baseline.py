@@ -166,9 +166,7 @@ class Glm53MoEMxfp4Baseline(_Glm53MoEBaseline):
         )
 
 
-# What vLLM reads of a checkpoint's quantization_config, by the format of the experts' weights: the fp8
-# checkpoint's (zai-org/GLM-5.3) and the Quark MXFP4 one's (amd/GLM-5.3-Quark-MXFP4-AttnFP8). The Quark
-# experts follow its global config, weights and inputs alike.
+# what vLLM reads of a checkpoint's quantization_config, by the format of the experts' weights
 _FP4 = {
     "dtype": "fp4",
     "qscheme": "per_group",
@@ -294,9 +292,7 @@ def _vllm_moe(
         finally:
             torch.set_default_dtype(default)
             vllm_config.model_config = None
-        # What vLLM's loader has the experts do once the weights are in: they take the GPU's dtype (fp8
-        # e4m3fnuz, or two fp4 a byte), are shuffled and marked, and the layer picks its kernel. The
-        # weights themselves are a call's, given already processed.
+        # what vLLM's loader has the experts do once the weights are in
         experts = layer.experts.routed_experts
         experts.w13_weight.data.zero_()
         experts.w2_weight.data.zero_()

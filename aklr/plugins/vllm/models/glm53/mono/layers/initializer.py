@@ -26,11 +26,9 @@ from aklr.plugins.vllm.models.glm53.mono.layers.reference import (
 BLOCKS = 1024
 N_POSITIONS = 8192
 EXPERTS_AT_ONCE = 32
-# How large the weights are drawn (the reasons: ../README.md, section 8). A 128 x 128 block's scale is that
-# of unit gain times 2 ** u, u uniform over GAIN_SPAN below the weight's most. The most is 0, but
-# ATTENTION_MOST for q_b and the absorb weights.
+# a weight block's scale is that of unit gain times 2 ** u, u uniform over GAIN_SPAN below the weight's most
 GAIN_SPAN = 3.0
-ATTENTION_MOST = 1.0
+ATTENTION_MOST = 1.0  # the most of q_b and the absorb weights; the others' is 0
 # A row's 8 routed experts are drawn: their router logits are in ROUTE_LOGITS and the others' are 0, so
 # no rounding changes a route (the reasons: ../README.md, section 8).
 ROUTE_LOGITS = (2.5, 4.5)

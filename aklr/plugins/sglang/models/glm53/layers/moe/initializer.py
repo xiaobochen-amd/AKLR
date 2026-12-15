@@ -12,10 +12,7 @@ from aklr.core.operator import FixedValue, Initializer, RangeValue, ScalarValue,
 BLOCK = 128
 TILE = 16
 FP8 = torch.float8_e4m3fnuz
-# A token's routed experts are its own draw: its hidden states are moved within the gate's rows' span so
-# that those experts' logits are drawn in ROUTE_LOGITS and the others' are 0. Of normal hidden states' 256
-# scores the 8th and the 9th are often a thousandth apart, less than sglang's bf16 router GEMM is from the
-# exact product, and a token routed to another expert is another token.
+# a token's routed experts' logits are drawn in this span and the others' are 0: no rounding changes a route
 ROUTE_LOGITS = (2.5, 4.5)
 
 

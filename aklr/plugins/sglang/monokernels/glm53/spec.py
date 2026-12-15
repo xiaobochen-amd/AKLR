@@ -1,15 +1,13 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
-"""GLM-5.3's mono kernel: sglang hands it the model's verify steps of up to 16 rows (SERVED_ROWS), and it runs
-each
-as sglang's own forward does, part by part: the token embedding and the layers in turn, each computed by
-AKLR's kernel for it, then the final norm, which is sglang's own, and the logits, by AKLR's kernel of the
-output layer; sglang's logits processor makes the step's output of them. A step it took is never left to
-sglang's own embedding, layers or output layer: where a kernel is missing or cannot run, the server
-stops with an error that tells why, most when it starts. With the check switch on
-(AKLR_PLUGIN_SGLANG_MONO_CHECK=1) the
-steps are run by check.py's CheckedMonoRunner instead.
+"""GLM-5.3's mono kernel: sglang hands it the model's verify steps of up to 16 rows (SERVED_ROWS), and it
+runs each as sglang's own forward does, part by part: the token embedding and the layers in turn, each
+computed by AKLR's kernel for it, then the final norm, which is sglang's own, and the logits, by AKLR's
+kernel of the output layer; sglang's logits processor makes the step's output of them. A step it took is
+never left to sglang's own embedding, layers or output layer: where a kernel is missing or cannot run, the
+server stops with an error that tells why, most when it starts. With the check switch on
+(AKLR_PLUGIN_SGLANG_MONO_CHECK=1) the steps are run by check.py's CheckedMonoRunner instead.
 """
 
 from typing import Any, cast
@@ -447,11 +445,7 @@ def model_disable_reasons(model: Any, hf_config: Any, copies: dict) -> list[str]
     return output_layer_disable_reasons(model)
 
 
-# A layer's kernel against sglang's own layer on the same inputs: the relative error of the stream a row is
-# left with. Served, the worst row of a step was 0.18 (14.9 dB): a kernel sums in another order than
-# sglang's layer, whose own MoE layers do not give a step the same twice either.
-# The output layer's kernel against sglang's own: the most two logits are apart, over the largest. Measured,
-# some 4 logits in 10000 differ, by a bf16 step (0.0156 where the largest is about 5).
+# the most a kernel may be from sglang's own, which sums in another order; the worst layer served was 0.18
 NUMERICS = Numerics(kind=NumericsKind.TOLERANCE, bounds={"layer.out.rel": 0.25, "head.logits.rel": 0.01})
 
 SPEC = MonoSpec(

@@ -10,10 +10,7 @@ from aklr.core.operator.criteria import SNRCriterion
 
 CHUNK_VALUES = 2**28  # fp32 values of KV gathered at once: 1 GB
 
-# sglang's own kernel against this reference (v1.0.0, each arch's fp8): at least 37.4 dB on MI355X and 38.2 dB
-# on MI300X on the 72 groups of workloads/glm53.json, every row 2048 KV, no element of out beyond 1%; 39.1
-# and 39.4 dB on rows of 1 to 36 KV, 5% of out beyond 1%
-OUT_SNR = SNRCriterion(min_db=30)
+OUT_SNR = SNRCriterion(min_db=30)  # sglang's own kernel is 37 to 39 dB from this reference
 
 
 class SparseMlaFwdReference(Reference):
