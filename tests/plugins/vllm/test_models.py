@@ -92,7 +92,7 @@ def resolved(architecture: str = GLM) -> type:
 
 def declare(monkeypatch, *declared: VllmModel) -> None:
     """These as the models the plugin's directories declare."""
-    monkeypatch.setattr(models, "declared_models", lambda: list(declared))
+    monkeypatch.setattr(models, "declared", lambda: list(declared))
 
 
 def glm53(**changes: Any) -> VllmModel:
@@ -171,7 +171,7 @@ def test_a_directory_that_does_not_import_raises(tmp_path, monkeypatch):
     (tmp_path / "broken" / "__init__.py").write_text("raise RuntimeError('broken')\n")
     monkeypatch.setattr(models, "__path__", [*models.__path__, str(tmp_path)])
     with pytest.raises(RuntimeError, match="broken"):
-        models.declared_models()
+        models.declared()
 
 
 @pytest.fixture

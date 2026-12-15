@@ -9,25 +9,44 @@ name, which its classes share: activation/ for vllm/model_executor/layers/activa
 """
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import TypeVar
 
 from aklr.core.platform.env import env_flag
-from aklr.plugins.vllm.oot import OotClass, register_declared
+from aklr.plugins import declare
+from aklr.plugins.vllm.oot import register_declared
+
+
+@dataclass(frozen=True, kw_only=True)
+class VllmCustomOp:
+    """A subclass declared to take the place of one of vLLM's CustomOps."""
+
+    target: str  # vLLM's class, by its full name: the module that defines it, and its name
+    cls: type  # the subclass
+    version: str  # the vLLM versions the subclass is written for, as a requires has them: "==0.35.0"
+
 
 T = TypeVar("T", bound=type)
-_declared: list[OotClass] = []
+_declared: list[VllmCustomOp] = []
 
 
 def vllm_custom_op(*, target: str, version: str) -> Callable[[T], T]:
-    """A class decorator for custom_op.py: declares that the class takes the place of vLLM's class
-    target, named in full, in these versions of vLLM.
+    """A class decorator for custom_op.py: declares that the class takes the place of vLLM's class target,
+    in these versions of vLLM.
     """
 
-    def declare(cls: T) -> T:
-        _declared.append(OotClass(target=target, cls=cls, version=version))
+    def decorate(cls: T) -> T:
+        _declared.append(VllmCustomOp(target=target, cls=cls, version=version))
         return cls
 
-    return declare
+    return decorate
+
+
+def declared() -> list[VllmCustomOp]:
+    """The subclasses declared in the custom_op.py of each directory here. One declared elsewhere is not
+    among them.
+    """
+    return declare.gather(__name__, "custom_op", "vllm", _declared, lambda oot: oot.cls.__module__)
 
 
 def register() -> None:
@@ -41,4 +60,4 @@ def register() -> None:
         return
     from vllm.model_executor.custom_op import CustomOp  # on use: AKLR also loads without vLLM
 
-    register_declared(__name__, "custom_op", _declared, CustomOp, "forward_native")
+    register_declared(declared(), CustomOp, "forward_native")

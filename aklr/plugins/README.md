@@ -19,7 +19,23 @@
 
 能接什么、接了什么，见 [aiter/PLUGIN_LIST.md](aiter/PLUGIN_LIST.md)、[sglang/PLUGIN_LIST.md](sglang/PLUGIN_LIST.md)、[vllm/PLUGIN_LIST.md](vllm/PLUGIN_LIST.md)。
 
-## 2 原则
+## 2 各模块共用的写法
+
+每个模块目录的 `__init__.py` 只放三样，名字的起法也一样：
+
+| 是什么 | 名字 | 例子 |
+|---|---|---|
+| 一条声明的记录 | 引擎加东西 | `AiterOp`、`SglKernel`、`SglLayer`、`SglModel`、`SglMonokernel`、`VllmCustomOp`、`VllmPluggableLayer`、`VllmModel` |
+| 声明用的装饰器 | 记录的名字，小写 | `@aiter_op`、`@sgl_kernel`、`@sgl_layer`、`@vllm_custom_op` |
+| 收集和登记 | `declared()`、`register()` | aiter 的登记叫 `enable_aiter_provider` |
+
+- 各模块一样的那部分只写一份，在 `declare.py`：收集各目录里的声明，看版本对不对得上，写日志，检查子类重写的方法。
+- 每个模块自己的：怎么检查，怎么向引擎登记。
+- 日志只有两种：`<谁> serves <接管了什么>`，`<谁> is not served: <原因>`。我们的类写成 `模块:类名`。
+- 子类直接继承引擎的类，中间不隔别的类。
+- 例外：`sglang/monokernels` 的声明是一次函数调用，不是装饰器。它声明的是一个对象，SGLang 用到时才导入，没有类可以写在上面。
+
+## 3 原则
 
 - **有约束的**：接管的形式固定，规则写清楚，由框架检查。
 - **没约束的**：现在还做不到固定的形式，先放进来。要求只有两条：不影响框架，不影响其他模块。

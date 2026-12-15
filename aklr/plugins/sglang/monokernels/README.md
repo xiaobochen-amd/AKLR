@@ -62,7 +62,8 @@ SGLang 也会给草稿模型打一行 `monokernel aklr_glm53_nextn ... runs targ
 
 ```
 monokernels/
-├── __init__.py          各模型共用的代码
+├── __init__.py          声明和登记：sgl_monokernel、register
+├── choose.py            各模型共用的代码：对照开关的名字，choose_kernels，evaluated_sizes
 └── glm53/               一个模型
     ├── __init__.py      声明这个模型
     ├── spec.py          SPEC 和 MonoRunner

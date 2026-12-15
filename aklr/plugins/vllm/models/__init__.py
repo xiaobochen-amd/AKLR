@@ -6,18 +6,12 @@ architecture (ModelRegistry.register_model). Each model has a directory here. It
 class, a subclass of vLLM's, declared with vllm_model.
 """
 
-import importlib
-import importlib.util
-import pkgutil
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TypeVar
 
-from aklr.core.logger import logger
 from aklr.core.platform.env import env_flag
-from aklr.core.platform.versions import unsatisfied_requirements, version
-
-T = TypeVar("T", bound=type)
+from aklr.plugins import declare
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -28,12 +22,8 @@ class VllmModel:
     cls: type  # the class
     version: str  # the vLLM versions the class is written for, as a requires has them: "==0.35.0"
 
-    @property
-    def path(self) -> str:
-        """The class as "module:name", which vLLM is given and imports it by."""
-        return f"{self.cls.__module__}:{self.cls.__name__}"
 
-
+T = TypeVar("T", bound=type)
 _declared: list[VllmModel] = []
 
 
@@ -42,28 +32,18 @@ def vllm_model(*, architecture: str, version: str) -> Callable[[T], T]:
     architecture, in these versions of vLLM.
     """
 
-    def declare(cls: T) -> T:
+    def decorate(cls: T) -> T:
         _declared.append(VllmModel(architecture=architecture, cls=cls, version=version))
         return cls
 
-    return declare
+    return decorate
 
 
-def declared_models() -> list[VllmModel]:
+def declared() -> list[VllmModel]:
     """The models declared in the model.py of each directory here. One declared elsewhere is not among
-    them. A model.py that declares none for the vLLM installed is logged.
+    them.
     """
-    found: list[VllmModel] = []
-    for module in pkgutil.iter_modules(__path__, f"{__name__}."):
-        name = f"{module.name}.model"
-        if not module.ispkg or importlib.util.find_spec(name) is None:
-            continue
-        importlib.import_module(name)
-        declared_here = [model for model in _declared if model.cls.__module__ == name]
-        if not declared_here:
-            logger.info("%s is not served: it declares no class with vllm %s", name, version("vllm"))
-        found += declared_here
-    return found
+    return declare.gather(__name__, "model", "vllm", _declared, lambda model: model.cls.__module__)
 
 
 def register() -> None:
@@ -79,26 +59,26 @@ def register() -> None:
     from vllm import ModelRegistry  # on use: AKLR also loads without vLLM
 
     served: dict[str, VllmModel] = {}  # by the architecture
-    for model in declared_models():
-        unsatisfied = unsatisfied_requirements({"vllm": model.version})
-        if unsatisfied:
-            logger.info("%s is not served: %s", model.path, "; ".join(unsatisfied))
+    for model in declared():
+        name, architecture = declare.path(model.cls), model.architecture
+        if not declare.is_for_installed(name, {"vllm": model.version}):
             continue
-        if model.architecture in served:
+        if architecture in served:
             raise ValueError(
-                f"{model.architecture} is named by {served[model.architecture].path} and {model.path}"
+                f"{architecture} is named by {declare.path(served[architecture].cls)} and {name}"
             )
-        if model.architecture not in ModelRegistry.get_supported_archs():
-            raise ValueError(f"{model.path}: vLLM has no model of architecture {model.architecture}")
-        registered = ModelRegistry.models[model.architecture]
+        if architecture not in ModelRegistry.get_supported_archs():
+            raise ValueError(f"{name}: vLLM has no model of architecture {architecture}")
+        registered = ModelRegistry.models[architecture]
         # vLLM's own class is registered by its module's name, as AKLR's is. A plugin's may be a class.
         module = getattr(registered, "module_name", "")
         if not (module.startswith("vllm.") or module == model.cls.__module__):
             raise ValueError(
-                f"another plugin has a class for {model.architecture} too, {registered}: choose one with"
+                f"another plugin has a class for {architecture} too, {registered}: choose one with"
                 " VLLM_PLUGINS, the plugins vLLM loads; AKLR's is aklr"
             )
-        served[model.architecture] = model
+        served[architecture] = model
     for architecture, model in served.items():
-        ModelRegistry.register_model(architecture, model.path)
-        logger.info("%s serves %s", model.path, architecture)
+        # as "module:name", which vLLM imports the class by when it builds a model of the architecture
+        ModelRegistry.register_model(architecture, declare.path(model.cls))
+        declare.log_served(declare.path(model.cls), architecture)

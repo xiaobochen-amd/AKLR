@@ -9,25 +9,44 @@ its name, which its classes share: gate_linear/ for vLLM's layers/fused_moe/rout
 """
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import TypeVar
 
 from aklr.core.platform.env import env_flag
-from aklr.plugins.vllm.oot import OotClass, register_declared
+from aklr.plugins import declare
+from aklr.plugins.vllm.oot import register_declared
+
+
+@dataclass(frozen=True, kw_only=True)
+class VllmPluggableLayer:
+    """A subclass declared to take the place of one of vLLM's PluggableLayers."""
+
+    target: str  # vLLM's class, by its full name: the module that defines it, and its name
+    cls: type  # the subclass
+    version: str  # the vLLM versions the subclass is written for, as a requires has them: "==0.35.0"
+
 
 T = TypeVar("T", bound=type)
-_declared: list[OotClass] = []
+_declared: list[VllmPluggableLayer] = []
 
 
 def vllm_pluggable_layer(*, target: str, version: str) -> Callable[[T], T]:
     """A class decorator for pluggable_layer.py: declares that the class takes the place of vLLM's class
-    target, named in full, in these versions of vLLM.
+    target, in these versions of vLLM.
     """
 
-    def declare(cls: T) -> T:
-        _declared.append(OotClass(target=target, cls=cls, version=version))
+    def decorate(cls: T) -> T:
+        _declared.append(VllmPluggableLayer(target=target, cls=cls, version=version))
         return cls
 
-    return declare
+    return decorate
+
+
+def declared() -> list[VllmPluggableLayer]:
+    """The subclasses declared in the pluggable_layer.py of each directory here. One declared elsewhere is not
+    among them.
+    """
+    return declare.gather(__name__, "pluggable_layer", "vllm", _declared, lambda oot: oot.cls.__module__)
 
 
 def register() -> None:
@@ -38,4 +57,4 @@ def register() -> None:
         return
     from vllm.model_executor.custom_op import PluggableLayer  # on use: AKLR also loads without vLLM
 
-    register_declared(__name__, "pluggable_layer", _declared, PluggableLayer, "forward")
+    register_declared(declared(), PluggableLayer, "forward")

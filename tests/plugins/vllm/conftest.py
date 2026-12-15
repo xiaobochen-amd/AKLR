@@ -9,11 +9,11 @@ import importlib
 import shutil
 import sys
 from pathlib import Path
-from types import ModuleType, SimpleNamespace
+from types import ModuleType
 
 import pytest
 
-from aklr.plugins.vllm import custom_ops, models, oot, pluggable_layers
+from aklr.plugins.vllm import custom_ops, models, pluggable_layers
 
 PLUGIN = Path(custom_ops.__file__).parents[1]  # aklr/plugins/vllm
 
@@ -73,16 +73,6 @@ def one_gpu(vllm_config, tmp_path):
     initialize_model_parallel(1, 1)
     yield
     cleanup_dist_env_and_memory()
-
-
-@pytest.fixture
-def logged(monkeypatch):
-    """The lines the plugin logs while it registers, as text."""
-    lines: list[str] = []
-    log = SimpleNamespace(info=lambda text, *values: lines.append(text % values))
-    monkeypatch.setattr(oot, "logger", log)
-    monkeypatch.setattr(models, "logger", log)
-    return lines
 
 
 def _copied(directory: str, to: Path, monkeypatch) -> ModuleType:

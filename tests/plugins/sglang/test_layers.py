@@ -11,7 +11,6 @@ import shutil
 import sys
 import types
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 import torch
@@ -99,19 +98,9 @@ def model(made_up, monkeypatch):
     return module
 
 
-@pytest.fixture
-def logged(monkeypatch):
-    """The lines the plugin logs while it registers, as text."""
-    lines: list[str] = []
-    monkeypatch.setattr(
-        layers, "logger", SimpleNamespace(info=lambda text, *values: lines.append(text % values))
-    )
-    return lines
-
-
 def register(monkeypatch, *declared: SglLayer) -> None:
     """What sglang does at its start with the plugin, these the layers declared: registered, then applied."""
-    monkeypatch.setattr(layers, "declared_layers", lambda: list(declared))
+    monkeypatch.setattr(layers, "declared", lambda: list(declared))
     layers.register()
     hook_registry.HookRegistry.apply_hooks()
 
@@ -159,7 +148,7 @@ def test_switched_off_or_for_another_sglang_the_layer_is_sglangs(made_up, monkey
         # private
         (f"{MADE_UP}._Hidden", lambda m: subclass(m._Hidden, forward=lambda self, x: x), "not a public"),
         # sglang has none of the name
-        (f"{MADE_UP}.Missing", lambda m: subclass(m.Scale, forward=forward), "sglang has no"),
+        (f"{MADE_UP}.Missing", lambda m: subclass(m.Scale, forward=forward), "there is no"),
         # a function
         (f"{MADE_UP}.scale", lambda m: subclass(m.Scale, forward=forward), "is not a class"),
         # named by a module that imported it
@@ -234,7 +223,7 @@ def test_a_layer_two_subclasses_name_is_refused(made_up, monkeypatch):
 
 def test_the_decorator_declares_the_class_and_leaves_it_as_it_is(made_up, monkeypatch):
     # a copy, of the plugin's own, which are imported for it: what is declared here is gone after the test
-    monkeypatch.setattr(layers, "_declared", layers.declared_layers())
+    monkeypatch.setattr(layers, "_declared", layers.declared())
     ours = subclass(made_up.Scale, forward=forward)
     attributes = dict(vars(ours))
     assert sgl_layer(target=SCALE, version=">=0")(ours) is ours
@@ -242,11 +231,11 @@ def test_the_decorator_declares_the_class_and_leaves_it_as_it_is(made_up, monkey
     declared = SglLayer(target=SCALE, cls=ours, version=">=0")
     assert layers._declared[-1] == declared
     # the class is not defined under aklr/plugins/sglang/layers
-    assert declared not in layers.declared_layers()
+    assert declared not in layers.declared()
 
 
 def test_every_layer_the_plugin_declares_here_may_take_its_layers_place(logged):
-    assert layers.declared_layers()
+    assert layers.declared()
     layers.register()  # the layers as declared: raises for a subclass that fails a check
     assert logged == [
         "aklr.plugins.sglang.layers.activation.layer:AklrSiluAndMul serves"

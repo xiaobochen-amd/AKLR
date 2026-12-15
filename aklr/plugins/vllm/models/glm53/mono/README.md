@@ -91,7 +91,7 @@ SGLang 有官方的 mono-kernel 入口：它检查启动参数，模型加载完
 
 ```
 mono/
-├── __init__.py          各文件共用的代码：对照开关的名字，choose_kernels，evaluated_sizes
+├── choose.py            各文件共用的代码：对照开关的名字，choose_kernels，evaluated_sizes
 ├── spec.py              MonoRunner、build、config_disable_reasons
 ├── check.py             对照开关
 ├── embed/               一种模块
@@ -113,7 +113,7 @@ kernel 放在模块目录的 `impls/<架构>/<编号>.json`，它的评测结果
 
 | SGLang | 这里 | 说明 |
 |---|---|---|
-| `monokernels/__init__.py` | `mono/__init__.py` | `choose_kernels`、`is_checking`。登记模型的那部分这里没有：模型在 `../model.py` 里用 `@vllm_model` 声明 |
+| `monokernels/choose.py` | `mono/choose.py` | `choose_kernels`、`is_checking`。`monokernels/__init__.py` 里登记模型的那部分这里没有：模型在 `../model.py` 里用 `@vllm_model` 声明 |
 | `glm53/spec.py` | `mono/spec.py` | `MonoRunner`、`config_disable_reasons` |
 | `glm53/check.py` | `mono/check.py` | `CheckedMonoRunner` |
 | `glm53/embed/` | `mono/embed/` | Operator 的名字是 `vllm.glm53_embed@1` |

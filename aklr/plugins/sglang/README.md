@@ -18,7 +18,7 @@ SGLANG_PLUGINS=aklr sglang serve ...
 sglang.triton_sparse_mla_fwd@1 serves sglang.kernels.ops.attention.dsa.triton_sparse_mla.triton_sparse_mla_fwd
 aklr.plugins.sglang.layers.activation.layer:AklrSiluAndMul serves sglang.srt.layers.activation.SiluAndMul
 aklr.plugins.sglang.models.glm53.model:GlmMoeDsaForCausalLM serves GlmMoeDsaForCausalLM
-GlmMoeDsaForCausalLM has a mono kernel: aklr.plugins.sglang.monokernels.glm53.spec:SPEC
+aklr.plugins.sglang.monokernels.glm53.spec:SPEC serves the steps of GlmMoeDsaForCausalLM
 ```
 
 没有接管的也会写出原因，比如 SGLang 的版本不符。

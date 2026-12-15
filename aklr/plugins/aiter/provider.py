@@ -12,11 +12,10 @@ from typing import Any
 from aiter import plugin
 
 from aklr.core import runtime
-from aklr.core.logger import logger
 from aklr.core.operator import Operator
 from aklr.core.platform.env import env_flag
-from aklr.core.platform.versions import unsatisfied_requirements
-from aklr.plugins.aiter import declared_ops
+from aklr.plugins import declare
+from aklr.plugins.aiter import declared
 
 
 class Provider:
@@ -32,21 +31,14 @@ class Provider:
     def __init__(self) -> None:
         on = env_flag("AKLR_PLUGIN") and env_flag("AKLR_PLUGIN_AITER")
         self.operators: dict[tuple[str, int], type[Operator]] = {}
-        for op in declared_ops() if on else ():
-            # once each: the two mostly miss the same version
-            unsatisfied = dict.fromkeys(
-                unsatisfied_requirements({"aiter": op.version})
-                + unsatisfied_requirements(op.operator.requires)
-            )
-            if unsatisfied:  # logged once: aiter makes a provider of its own after AKLR's
-                logger.info("%s is not served: %s", op.operator.name, "; ".join(unsatisfied), once=True)
+        for op in declared() if on else ():
+            if not declare.is_for_installed(op.operator.name, {"aiter": op.version}, op.operator.requires):
                 continue
             if (op.target, op.op_version) in self.operators:
                 raise ValueError(f"aiter's {op.target} at version {op.op_version} is named by two operators")
             _check(op.operator, op.target)
             self.operators[op.target, op.op_version] = op.operator
-            served = (op.operator.name, op.target, op.op_version)
-            logger.info("%s serves aiter's %s, version %d", *served, once=True)
+            declare.log_served(op.operator.name, f"aiter's {op.target}, version {op.op_version}")
         self.op_versions: dict[str, set[int]] = {}
         for function, version in self.operators:
             self.op_versions.setdefault(function, set()).add(version)

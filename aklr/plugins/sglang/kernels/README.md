@@ -41,10 +41,10 @@ kernels/sparse_mla/
 **第 2 步：写 Operator，声明它接管哪个函数。** 输入必须和函数的参数完全一样：名字、顺序、默认值。
 
 ```python
-from aklr.plugins.sglang.kernels import sgl_kernel_hook
+from aklr.plugins.sglang.kernels import sgl_kernel
 
 
-@sgl_kernel_hook(
+@sgl_kernel(
     target="sglang.kernels.ops.attention.dsa.triton_sparse_mla.triton_sparse_mla_fwd",
     version="==1.0.0",
 )
@@ -62,7 +62,7 @@ class SparseMlaFwd(Operator):
 | `target` | 被接管函数的完整路径 |
 | `version` | 这个路径在哪些 SGLang 版本里指向这个函数，写法和 `requires` 一样 |
 
-同一个函数在不同 SGLang 版本里路径不同时，在同一个 Operator 上写多个 `sgl_kernel_hook`。
+同一个函数在不同 SGLang 版本里路径不同时，在同一个 Operator 上写多个 `sgl_kernel`。
 
 **第 3 步：写 Reference、Baseline、Initializer。**
 
@@ -96,7 +96,7 @@ python -m aklr evaluate \
 3. 同一个 SGLang 版本下，一个函数只能由一个 Operator 接管。
 4. 违反第 2、3 条时，安装钩子的函数（`register()`）报错，一个函数都不接管。SGLang 照常启动，只在启动日志里记下这个错误。
 5. 只有 `version` 和 Operator 的 `requires` 都和装的 SGLang 相符时才接管。否则运行 SGLang 原来的函数。
-6. `sgl_kernel_hook` 只做声明，不改 Operator。
+6. `sgl_kernel` 只做声明，不改 Operator。
 
 ## 4 工作方式
 

@@ -6,8 +6,6 @@ that op's function: its inputs are the function's parameters. Which op an operat
 says, with aiter_op above the class; the Operator itself knows nothing of aiter's plugins.
 """
 
-import importlib
-import pkgutil
 from collections.abc import Callable
 from dataclasses import dataclass
 from importlib.util import find_spec
@@ -16,6 +14,7 @@ from typing import TypeVar
 from aklr.core.logger import logger
 from aklr.core.operator import Operator
 from aklr.core.platform.env import env_flag
+from aklr.plugins import declare
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -37,21 +36,18 @@ def aiter_op(*, target: str, op_version: int, version: str) -> Callable[[T], T]:
     these versions of aiter. The operator is left as it is.
     """
 
-    def declare(operator: T) -> T:
+    def decorate(operator: T) -> T:
         _declared.append(AiterOp(target=target, op_version=op_version, operator=operator, version=version))
         return operator
 
-    return declare
+    return decorate
 
 
-def declared_ops() -> list[AiterOp]:
-    """The ops of the operators defined under this directory, in the operator.py of each directory that has
-    one, which are imported for it. An op declared elsewhere is not among them.
+def declared() -> list[AiterOp]:
+    """The ops declared in the operator.py of each directory here. One declared elsewhere is not among
+    them.
     """
-    for module in pkgutil.iter_modules(__path__, f"{__name__}."):
-        if module.ispkg and find_spec(f"{module.name}.operator"):
-            importlib.import_module(f"{module.name}.operator")
-    return [op for op in _declared if op.operator.__module__.startswith(f"{__name__}.")]
+    return declare.gather(__name__, "operator", "aiter", _declared, lambda op: op.operator.__module__)
 
 
 def enable_aiter_provider(source: str) -> None:

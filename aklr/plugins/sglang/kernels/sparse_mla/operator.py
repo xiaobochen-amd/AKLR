@@ -6,7 +6,7 @@ from typing import Any
 import torch
 
 from aklr.core.operator import Axis, Definition, Operator, Scalar, Tensor
-from aklr.plugins.sglang.kernels import sgl_kernel_hook
+from aklr.plugins.sglang.kernels import sgl_kernel
 from aklr.plugins.sglang.kernels.sparse_mla.baseline import SparseMlaFwdBaseline
 from aklr.plugins.sglang.kernels.sparse_mla.initializer import SparseMlaFwdInitializer
 from aklr.plugins.sglang.kernels.sparse_mla.reference import SparseMlaFwdReference
@@ -25,7 +25,7 @@ topk = Axis(name="topk", description="room in a row's list of entries")
 one = Axis(name="one", description="1, where the function's tensors have an axis of it")
 
 
-@sgl_kernel_hook(
+@sgl_kernel(
     target="sglang.kernels.ops.attention.dsa.triton_sparse_mla.triton_sparse_mla_fwd",
     version="==1.0.0",
 )

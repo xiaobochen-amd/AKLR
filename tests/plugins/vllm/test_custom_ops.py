@@ -63,7 +63,7 @@ def test_vllm_builds_aklrs_class_where_it_builds_silu_and_mul(vllms, silu_operat
     assert type(built) is AklrSiluAndMul
     assert AklrSiluAndMul.name == SiluAndMul.name == "silu_and_mul"  # what vLLM's custom_ops setting names
     assert logged == [
-        "aklr.plugins.vllm.custom_ops.activation.custom_op.AklrSiluAndMul serves"
+        "aklr.plugins.vllm.custom_ops.activation.custom_op:AklrSiluAndMul serves"
         " vllm.model_executor.layers.activation.SiluAndMul"
     ]
     custom_ops.register()  # again: nothing changes

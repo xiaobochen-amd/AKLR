@@ -30,24 +30,15 @@ def made_up(monkeypatch):
     return route
 
 
-@pytest.fixture
-def logged(monkeypatch):
-    """The lines the provider logs, as text."""
-    lines: list[str] = []
-    log = SimpleNamespace(info=lambda text, *values, **how: lines.append(text % values))
-    monkeypatch.setattr(provider, "logger", log)
-    return lines
-
-
 def declare(monkeypatch, *ops: AiterOp) -> None:
     """These as the ops the plugin's directories declare."""
-    monkeypatch.setattr(provider, "declared_ops", lambda: list(ops))
+    monkeypatch.setattr(provider, "declared", lambda: list(ops))
 
 
 def test_each_operator_of_the_plugin_is_served():
     ours = {
         (op.target, op.op_version): op.operator
-        for op in aiter_plugin.declared_ops()
+        for op in aiter_plugin.declared()
         if not unsatisfied_requirements({"aiter": op.version})
         and not unsatisfied_requirements(op.operator.requires)
     }
@@ -113,11 +104,11 @@ def test_an_op_two_operators_name_at_one_version_is_refused(operator, monkeypatc
 
 def test_the_decorator_declares_the_operator_and_leaves_it_as_it_is(operator, monkeypatch):
     # a copy, of the plugin's own: what is declared here is gone after the test
-    monkeypatch.setattr(aiter_plugin, "_declared", aiter_plugin.declared_ops())
+    monkeypatch.setattr(aiter_plugin, "_declared", aiter_plugin.declared())
     attributes = dict(vars(operator))
     assert aiter_op(target="made_up", op_version=1, version=">=0")(operator) is operator
     assert dict(vars(operator)) == attributes
     declared = AiterOp(target="made_up", op_version=1, operator=operator, version=">=0")
     assert aiter_plugin._declared[-1] == declared
     # the operator is not defined under aklr/plugins/aiter
-    assert declared not in aiter_plugin.declared_ops()
+    assert declared not in aiter_plugin.declared()

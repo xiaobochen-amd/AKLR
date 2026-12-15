@@ -23,7 +23,7 @@ from vllm.platforms.rocm import on_gfx950
 
 from aklr.core.logger import logger
 from aklr.core.operator import DistOperator, Tensor
-from aklr.plugins.vllm.models.glm53.mono import choose_kernels, evaluated_sizes, is_checking
+from aklr.plugins.vllm.models.glm53.mono.choose import choose_kernels, evaluated_sizes, is_checking
 from aklr.plugins.vllm.models.glm53.mono.embed.operator import Glm53Embed
 from aklr.plugins.vllm.models.glm53.mono.layers.operator import (
     SIZED_BY_SERVER,

@@ -7,18 +7,12 @@ subclass of sglang's, declared with sgl_model, and names it in EntryClass, as sg
 theirs.
 """
 
-import importlib
-import importlib.util
-import pkgutil
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TypeVar
 
-from aklr.core.logger import logger
 from aklr.core.platform.env import env_flag
-from aklr.core.platform.versions import unsatisfied_requirements, version
-
-T = TypeVar("T", bound=type)
+from aklr.plugins import declare
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -31,16 +25,12 @@ class SglModel:
     version: str  # the sglang versions the class is written for, as a requires has them: "==1.0.0"
 
     @property
-    def path(self) -> str:
-        """The class as "module:name"."""
-        return f"{self.cls.__module__}:{self.cls.__name__}"
-
-    @property
     def package(self) -> str:
         """The class's directory, as a module: what sglang is given, and reads the EntryClass of."""
         return self.cls.__module__.rpartition(".")[0]
 
 
+T = TypeVar("T", bound=type)
 _declared: list[SglModel] = []
 
 
@@ -49,28 +39,18 @@ def sgl_model(*, architecture: str, version: str) -> Callable[[T], T]:
     architecture, in these versions of sglang.
     """
 
-    def declare(cls: T) -> T:
+    def decorate(cls: T) -> T:
         _declared.append(SglModel(architecture=architecture, cls=cls, version=version))
         return cls
 
-    return declare
+    return decorate
 
 
-def declared_models() -> list[SglModel]:
+def declared() -> list[SglModel]:
     """The models declared in the model.py of each directory here. One declared elsewhere is not among
-    them. A model.py that declares none for the sglang installed is logged.
+    them.
     """
-    found: list[SglModel] = []
-    for module in pkgutil.iter_modules(__path__, f"{__name__}."):
-        name = f"{module.name}.model"
-        if not module.ispkg or importlib.util.find_spec(name) is None:
-            continue
-        importlib.import_module(name)
-        declared_here = [model for model in _declared if model.cls.__module__ == name]
-        if not declared_here:
-            logger.info("%s is not served: it declares no class with sglang %s", name, version("sglang"))
-        found += declared_here
-    return found
+    return declare.gather(__name__, "model", "sglang", _declared, lambda model: model.cls.__module__)
 
 
 def register() -> None:
@@ -88,29 +68,28 @@ def register() -> None:
     from sglang.srt.models.registry import ModelRegistry, import_model_classes
 
     served: dict[str, SglModel] = {}  # by the architecture
-    for model in declared_models():
-        unsatisfied = unsatisfied_requirements({"sglang": model.version})
-        if unsatisfied:
-            logger.info("%s is not served: %s", model.path, "; ".join(unsatisfied))
+    for model in declared():
+        name, architecture = declare.path(model.cls), model.architecture
+        if not declare.is_for_installed(name, {"sglang": model.version}):
             continue
-        if model.architecture in served:
+        if architecture in served:
             raise ValueError(
-                f"{model.architecture} is named by {served[model.architecture].path} and {model.path}"
+                f"{architecture} is named by {declare.path(served[architecture].cls)} and {name}"
             )
-        if model.architecture not in ModelRegistry.get_supported_archs():
-            raise ValueError(f"{model.path}: sglang has no model of architecture {model.architecture}")
-        registered = ModelRegistry.models[model.architecture]
+        if architecture not in ModelRegistry.get_supported_archs():
+            raise ValueError(f"{name}: sglang has no model of architecture {architecture}")
+        registered = ModelRegistry.models[architecture]
         if registered is not model.cls:
             # sglang's own is a class of its package, or its path
             where = registered if isinstance(registered, str) else registered.__module__
             if not where.startswith("sglang."):
                 raise ValueError(
-                    f"another plugin has a class for {model.architecture} too, {registered}: choose one"
+                    f"another plugin has a class for {architecture} too, {registered}: choose one"
                     " with SGLANG_PLUGINS, the plugins sglang loads; AKLR's is aklr"
                 )
             if isinstance(registered, type) and not issubclass(model.cls, registered):
-                raise ValueError(f"{model.path} does not inherit sglang's {registered}")
-        served[model.architecture] = model
+                raise ValueError(f"{name} does not inherit sglang's {registered}")
+        served[architecture] = model
     packages = dict.fromkeys(model.package for model in served.values())
     for package in packages:
         declares = {name: model.cls for name, model in served.items() if model.package == package}
@@ -123,4 +102,4 @@ def register() -> None:
     for package in packages:
         ModelRegistry.register(package, overwrite=True, strict=True)
     for architecture, model in served.items():
-        logger.info("%s serves %s", model.path, architecture)
+        declare.log_served(declare.path(model.cls), architecture)

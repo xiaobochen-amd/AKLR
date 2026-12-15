@@ -11,6 +11,7 @@ import sys
 
 import pytest
 
+from aklr.plugins import declare
 from aklr.plugins.vllm import custom_ops, oot
 
 pytest.importorskip("vllm")
@@ -65,7 +66,10 @@ def register(tmp_path, monkeypatch, logged):
                 (root / name / "custom_op.py").write_text(source)
         monkeypatch.syspath_prepend(root.parent)
         importlib.import_module(root.name)
-        oot.register_declared(root.name, "custom_op", custom_ops._declared, CustomOp, "forward_native")
+        declared = declare.gather(
+            root.name, "custom_op", "vllm", custom_ops._declared, lambda one: one.cls.__module__
+        )
+        oot.register_declared(declared, CustomOp, "forward_native")
         return dict(op_registry_oot), logged
 
     yield register
@@ -81,7 +85,7 @@ def test_a_subclass_is_registered_under_the_name_of_vllms_class(register, vllm_c
     assert list(registered) == ["MulAndSilu"] and issubclass(ours, MulAndSilu)
     assert type(MulAndSilu()) is ours
     assert ours.name == MulAndSilu.name == "mul_and_silu"
-    assert logged == [f"{ours.__module__}.Ours serves vllm.model_executor.layers.activation.MulAndSilu"]
+    assert logged == [f"{ours.__module__}:Ours serves vllm.model_executor.layers.activation.MulAndSilu"]
 
 
 @pytest.mark.parametrize("method", ["forward", "forward_native", "forward_cuda"])
@@ -110,11 +114,24 @@ def test_which_method_of_vllms_class_a_subclass_overrides_is_its_own_choice(regi
         (subclass("MulAndSilu", method="forward_gpu"), "Ours defines forward_gpu, which"),
         (subclass("MulAndSilu", method="__init__", forward="self"), "Ours overrides no method"),
         # no subclass of the class it names
-        (subclass("MulAndSilu", parent="activation.NewGELU"), f"vLLM's named {ACTIVATION}.MulAndSilu"),
-        (subclass("NoSuchClass", parent="activation.NewGELU"), f"vLLM's named {ACTIVATION}.NoSuchClass"),
-        # named by its name alone, or by a module that only imports it
-        (subclass("MulAndSilu", module=None), "inherits no class of vLLM's named MulAndSilu"),
-        (subclass("MulAndSilu", module="vllm.model_executor.layers"), "inherits no class of vLLM's named"),
+        (
+            subclass("MulAndSilu", parent="activation.NewGELU"),
+            f"is not a subclass of {ACTIVATION}.MulAndSilu",
+        ),
+        (subclass("NoSuchClass", parent="activation.NewGELU"), f"there is no {ACTIVATION}.NoSuchClass"),
+        # a subclass of the class it names through another class
+        (
+            HEAD
+            + "class Middle(activation.MulAndSilu):\n    pass\n\n\n"
+            + subclass("MulAndSilu", parent="Middle"),
+            f"is not a subclass of {ACTIVATION}.MulAndSilu",
+        ),
+        # named by its name alone, or by a module that does not define it
+        (subclass("MulAndSilu", module=None), "MulAndSilu is not a class of vLLM's"),
+        (
+            subclass("MulAndSilu", module="vllm.model_executor.layers"),
+            "vllm.model_executor.layers.MulAndSilu",
+        ),
         # a layer class, which pluggable_layers/ is for
         (
             subclass(
@@ -123,7 +140,7 @@ def test_which_method_of_vllms_class_a_subclass_overrides_is_its_own_choice(regi
             "ReplicatedLinear is no CustomOp",
         ),
         # the class another directory declares too
-        (subclass("NewGELU"), ".failing.custom_op.Ours and "),
+        (subclass("NewGELU"), ".failing.custom_op:Ours"),
         # custom_op.py does not import
         ("import no_such_module\n", "No module named 'no_such_module'"),
         (HEAD + "raise RuntimeError('broken')\n", "broken"),
@@ -163,7 +180,7 @@ def test_a_file_whose_classes_are_each_defined_under_another_vllm_is_left_out(re
     registered, logged = register({"other": other, "last": subclass("FastGELU")})
     assert list(registered) == ["FastGELU"]
     (line,) = [line for line in logged if "is not served" in line]
-    assert "other.custom_op" in line and "declares no class" in line
+    assert "other.custom_op" in line and "declares nothing for vllm" in line
 
 
 def test_a_class_another_plugin_has_registered_raises_and_names_the_way_to_choose(register):

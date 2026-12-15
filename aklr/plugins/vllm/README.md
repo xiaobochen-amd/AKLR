@@ -17,8 +17,8 @@ VLLM_PLUGINS=aklr vllm serve ...
 确认生效：加 `AKLR_LOG_LEVEL=INFO` 启动，日志里会写出接管了什么。例如：
 
 ```
-aklr.plugins.vllm.custom_ops.activation.custom_op.AklrSiluAndMul serves vllm.model_executor.layers.activation.SiluAndMul
-aklr.plugins.vllm.pluggable_layers.gate_linear.pluggable_layer.AklrGateLinear serves vllm.model_executor.layers.fused_moe.router.gate_linear.GateLinear
+aklr.plugins.vllm.custom_ops.activation.custom_op:AklrSiluAndMul serves vllm.model_executor.layers.activation.SiluAndMul
+aklr.plugins.vllm.pluggable_layers.gate_linear.pluggable_layer:AklrGateLinear serves vllm.model_executor.layers.fused_moe.router.gate_linear.GateLinear
 aklr.plugins.vllm.models.glm53.model:AklrGlm53ForCausalLM serves GlmMoeDsaForCausalLM
 ```
 
@@ -271,7 +271,7 @@ models/glm53/
 │
 └── mono/                 整步的块，自成一体。里面和 sglang/monokernels/glm53/ 一样
     ├── README.md
-    ├── __init__.py       对照开关的名字，choose_kernels：给一种模块选好 kernel
+    ├── choose.py         对照开关的名字，choose_kernels：给一种模块选好 kernel
     ├── spec.py           MonoRunner：跑一步。config_disable_reasons：这台服务哪里不支持
     ├── check.py          对照开关
     ├── embed/            一种模块一个目录，里面是它的 Operator：token embedding

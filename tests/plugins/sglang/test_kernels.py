@@ -12,7 +12,7 @@ import pytest
 import torch
 
 from aklr.plugins.sglang import kernels
-from aklr.plugins.sglang.kernels import SglKernelHook, sgl_kernel_hook
+from aklr.plugins.sglang.kernels import SglKernel, sgl_kernel
 from tests.fake_op.kernels import add, call, workload
 
 hook_registry = pytest.importorskip("sglang.srt.plugins.hook_registry")
@@ -40,14 +40,14 @@ def sglang_sum(monkeypatch):
 
 def register(monkeypatch, *hooks):
     """What sglang does at its start with the plugin, these the hooks declared: registered, then applied."""
-    monkeypatch.setattr(kernels, "declared_hooks", lambda: list(hooks))
+    monkeypatch.setattr(kernels, "declared", lambda: list(hooks))
     kernels.register()
     hook_registry.HookRegistry.apply_hooks()
 
 
 def test_a_call_with_a_kernel_runs_it_and_another_runs_sglangs_function(operator, sglang_sum, monkeypatch):
     add(operator, "000000d1", [workload(4)], speedups=[2.0])
-    register(monkeypatch, SglKernelHook(target=TARGET, operator=operator, version=">=0"))
+    register(monkeypatch, SglKernel(target=TARGET, operator=operator, version=">=0"))
     a, b = call(4)
     assert torch.equal(sglang_sum.sum(a, b), a + b)
     a, b = call(5)
@@ -62,7 +62,7 @@ def test_switched_off_or_for_another_version_sglang_runs_its_own(operator, sglan
     elif off != "version":
         monkeypatch.setenv(off, "0")
     version = "==0.0.1" if off == "version" else ">=0"
-    register(monkeypatch, SglKernelHook(target=TARGET, operator=operator, version=version))
+    register(monkeypatch, SglKernel(target=TARGET, operator=operator, version=version))
     a, b = call(4)
     assert torch.equal(sglang_sum.sum(a, b), a - b)
 
@@ -79,29 +79,25 @@ def test_switched_off_or_for_another_version_sglang_runs_its_own(operator, sglan
 def test_a_function_that_may_not_be_served_is_refused(operator, sglang_sum, monkeypatch, target, function):
     setattr(sglang_sum, target.rpartition(".")[2], function)
     with pytest.raises(ValueError):
-        register(monkeypatch, SglKernelHook(target=target, operator=operator, version=">=0"))
+        register(monkeypatch, SglKernel(target=target, operator=operator, version=">=0"))
 
 
 def test_a_function_two_hooks_name_is_refused(operator, sglang_sum, monkeypatch):
-    hook = SglKernelHook(target=TARGET, operator=operator, version=">=0")
+    hook = SglKernel(target=TARGET, operator=operator, version=">=0")
     with pytest.raises(ValueError):
         register(monkeypatch, hook, hook)
 
 
 def test_the_decorator_declares_the_operator_and_leaves_it_as_it_is(operator, monkeypatch):
-    monkeypatch.setattr(
-        kernels, "_declared", kernels.declared_hooks()
-    )  # a copy: the hook is gone after the test
-    hook = SglKernelHook(target=TARGET, operator=operator, version=">=0")
+    monkeypatch.setattr(kernels, "_declared", kernels.declared())  # a copy: the hook is gone after the test
+    hook = SglKernel(target=TARGET, operator=operator, version=">=0")
     attributes = dict(vars(operator))
-    assert sgl_kernel_hook(target=TARGET, version=">=0")(operator) is operator
+    assert sgl_kernel(target=TARGET, version=">=0")(operator) is operator
     assert dict(vars(operator)) == attributes
     assert kernels._declared[-1] == hook
-    assert (
-        hook not in kernels.declared_hooks()
-    )  # the operator is not defined under aklr/plugins/sglang/kernels
+    assert hook not in kernels.declared()  # the operator is not defined under aklr/plugins/sglang/kernels
 
 
 def test_every_function_the_plugin_serves_here_may_be_served():
-    assert kernels.declared_hooks()
+    assert kernels.declared()
     kernels.register()  # the hooks as declared: raises for a function its operator is not

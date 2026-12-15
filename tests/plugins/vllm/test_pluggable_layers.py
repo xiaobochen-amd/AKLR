@@ -79,7 +79,7 @@ def test_vllm_builds_aklrs_class_where_it_builds_gate_linear(one_gpu, gate_opera
     assert type(built) is AklrGateLinear
     assert [name for name, _ in built.named_parameters()] == ["weight"]  # as vLLM's: nothing added
     assert logged == [
-        "aklr.plugins.vllm.pluggable_layers.gate_linear.pluggable_layer.AklrGateLinear serves"
+        "aklr.plugins.vllm.pluggable_layers.gate_linear.pluggable_layer:AklrGateLinear serves"
         " vllm.model_executor.layers.fused_moe.router.gate_linear.GateLinear"
     ]
     pluggable_layers.register()  # again: nothing changes

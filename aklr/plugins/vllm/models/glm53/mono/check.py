@@ -22,7 +22,7 @@ from vllm.forward_context import get_forward_context
 from vllm.models.common.ops.fused_allreduce_rms_norm import fused_allreduce_rms_norm
 
 from aklr.core.logger import logger
-from aklr.plugins.vllm.models.glm53.mono import CHECK_ENV
+from aklr.plugins.vllm.models.glm53.mono.choose import CHECK_ENV
 from aklr.plugins.vllm.models.glm53.mono.spec import MonoRunner
 
 COMPARED_STEPS = 10  # of each number of rows, the first steps are all compared

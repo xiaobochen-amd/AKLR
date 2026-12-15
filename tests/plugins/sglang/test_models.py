@@ -45,16 +45,6 @@ def sglang_as_it_was():
 
 
 @pytest.fixture
-def logged(monkeypatch):
-    """The lines the plugin logs while it registers, as text."""
-    lines: list[str] = []
-    monkeypatch.setattr(
-        models, "logger", SimpleNamespace(info=lambda text, *values: lines.append(text % values))
-    )
-    return lines
-
-
-@pytest.fixture
 def made(tmp_path, monkeypatch):
     """Makes a directory of a model, of the test's own, its model.py of the source given with the class
     named its EntryClass, and gives the class. Each has a name of its own, as sglang remembers the classes
@@ -74,7 +64,7 @@ def made(tmp_path, monkeypatch):
 
 def declare(monkeypatch, *declared: SglModel) -> None:
     """These as the models the plugin's directories declare."""
-    monkeypatch.setattr(models, "declared_models", lambda: list(declared))
+    monkeypatch.setattr(models, "declared", lambda: list(declared))
 
 
 def glm53(**changes) -> SglModel:
@@ -187,7 +177,7 @@ def test_a_directory_that_does_not_import_raises(tmp_path, monkeypatch):
     (tmp_path / "broken" / "__init__.py").write_text("raise RuntimeError('broken')\n")
     monkeypatch.setattr(models, "__path__", [*models.__path__, str(tmp_path)])
     with pytest.raises(RuntimeError, match="broken"):
-        models.declared_models()
+        models.declared()
 
 
 def test_the_decorator_declares_the_class_and_leaves_it_as_it_is():
@@ -196,11 +186,11 @@ def test_the_decorator_declares_the_class_and_leaves_it_as_it_is():
 
     assert models.sgl_model(architecture=GLM, version=">=0")(Made) is Made
     assert models._declared[-1] == SglModel(architecture=GLM, cls=Made, version=">=0")
-    assert models._declared[-1] not in models.declared_models()  # not of a directory of the plugin
+    assert models._declared[-1] not in models.declared()  # not of a directory of the plugin
 
 
 def test_the_plugins_directories_declare_glm53():
-    assert models.declared_models() == [glm53()]
+    assert models.declared() == [glm53()]
 
 
 def statements(cls: type) -> list[str]:
