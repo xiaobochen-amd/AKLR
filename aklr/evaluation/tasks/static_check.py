@@ -2,6 +2,7 @@
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
 import ast
+import re
 from collections.abc import Iterator
 
 from aklr.core.kernel import Kernel, TaskResult
@@ -17,13 +18,22 @@ PROCESS_WIDE = (  # each a prefix of what is called
     *("torch.save", "torch.load"),
 )
 PROCESS_WIDE_BUILTINS = ("open", "print", "input", "breakpoint", "exit", "quit")
+# a hip kernel's: what is not code, each macro that registers ops, and the two uses of them a kernel may make
+COMMENT_OR_LITERAL = re.compile(r"//[^\n]*|/\*.*?\*/|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'", re.DOTALL)
+REGISTERING = re.compile(r"\bTORCH_LIBRARY\w*")
+EXPAND = re.compile(
+    r"#\s*define\s+TORCH_LIBRARY_EXPAND\s*\(\s*(\w+)\s*,\s*(\w+)\s*\)\s*TORCH_LIBRARY\s*\(\s*\1\s*,\s*\2\s*\)"
+)
+REGISTRATION = re.compile(r"\bTORCH_LIBRARY_EXPAND\s*\(\s*TORCH_EXTENSION_NAME\s*,\s*\w+\s*\)")
 
 
 class StaticCheckTask(Task):
-    """What a kernel's Python sources show without being run: that they parse; that the entry is a
-    function taking the operator's inputs, by name and in order; that they import neither AKLR nor an
+    """What a kernel's sources show without being run. Its Python ones: that they parse; that the entry is
+    a function taking the operator's inputs, by name and in order; that they import neither AKLR nor an
     engine; and that they leave the process as it was, with no global or nonlocal statement and no call
-    in PROCESS_WIDE. It runs none of the kernel's code and needs no GPU, so it goes first.
+    in PROCESS_WIDE. A hip kernel's: that they register ops once, in the entry's file and under the name
+    the library is built by, as a second registration under one name aborts the process loading it. It
+    runs none of the kernel's code and needs no GPU, so it goes first.
     """
 
     name = "static_check"
@@ -59,6 +69,9 @@ def _rejections(kernel: Kernel, operator: type[Operator]) -> list[str]:
     for path, tree in trees.items():
         found = sorted({*_imports(tree), *_process_wide(tree)})
         rejections += [f"{path}:{line}: {what}" for line, what in found]
+    if kernel.language == "hip":
+        for path, source in kernel.sources.items():
+            rejections += [f"{path}:{line}: {what}" for line, what in _registrations(source, path == file)]
     return rejections
 
 
@@ -75,6 +88,19 @@ def _entry(tree: ast.Module, name: str, operator: type[Operator]) -> Iterator[tu
             function.lineno,
             f"{name} must take the operator's inputs, by name and in order: {', '.join(inputs)}",
         )
+
+
+def _registrations(source: str, is_entry: bool) -> Iterator[tuple[int, str]]:
+    registered = "TORCH_LIBRARY_EXPAND(TORCH_EXTENSION_NAME, m)"
+    code = COMMENT_OR_LITERAL.sub(lambda found: re.sub(r"[^\n]", " ", found[0]), source)  # lines kept
+    registrations = [found.span() for found in REGISTRATION.finditer(code)] if is_entry else []
+    allowed = registrations + [found.span() for found in EXPAND.finditer(code)]
+    for found in REGISTERING.finditer(code):
+        if not any(start <= found.start() < end for start, end in allowed):
+            line = code.count("\n", 0, found.start()) + 1
+            yield line, f"{found[0]} other than as {registered} in the entry's file"
+    if is_entry and len(registrations) != 1:
+        yield 1, f"registers ops {len(registrations)} times, not once, by {registered}"
 
 
 def _imports(tree: ast.Module) -> Iterator[tuple[int, str]]:

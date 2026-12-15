@@ -15,7 +15,7 @@ from aklr.core.runtime import select
 from aklr.evaluation.report import write_results
 from aklr.evaluation.runner import evaluate, kernel_files
 from aklr.evaluation.tasks import TASKS
-from tests.fake_op.kernels import HEAD, call, kernel_file, workload, write
+from tests.fake_op.kernels import HEAD, call, compiles_hip, hip_kernel_file, kernel_file, workload, write
 
 ROWS = 2**20  # 32 MB an input: a timing rotates through 16 copies of them, not through millions
 
@@ -42,6 +42,22 @@ def test_kernels_go_through_the_tasks_and_the_runtime_uses_the_one_that_qualifie
     choice = select(operator, (a, b), {})
     assert choice.kernel.id == "000000b1"
     assert torch.equal(choice.run(a, b), a + b)
+
+
+@compiles_hip
+def test_a_hip_kernel_goes_through_the_tasks_and_the_runtime_uses_it(operator):
+    directory = Path(inspect.getfile(operator)).parent
+    write(operator, "000000b1", hip_kernel_file([workload(ROWS)]), results=None)
+    paths = kernel_files([directory / "impls"], device_arch=None)
+    (results,) = evaluate(paths, list(TASKS.values()), [torch.cuda.current_device()], seed=0, repeats=1)
+    assert [task.task for task in results.results[0].tasks] == list(TASKS)
+    assert qualified(results.results[0])
+
+    write_results(results, directory / "results" / results.arch)
+    a, b = call(ROWS)
+    choice = select(operator, (a, b), {})
+    assert choice.kernel.id == "000000b1"
+    assert torch.equal(choice.run(a, b, negate=True), -(a + b))
 
 
 def test_static_check_alone_needs_no_gpu_and_leaves_no_kernel_out(operator):

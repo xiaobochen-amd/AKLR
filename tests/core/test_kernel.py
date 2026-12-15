@@ -3,11 +3,21 @@
 
 """A kernel file, its results file, whether a result qualifies, and building a kernel."""
 
+import inspect
+
 import pytest
 import torch
 
 from aklr.core.kernel import Kernel, KernelResults, build, qualified, speedup
-from tests.fake_op.kernels import SOURCE, call, kernel_file, results_file, workload
+from tests.fake_op.kernels import (
+    SOURCE,
+    call,
+    compiles_hip,
+    hip_kernel_file,
+    kernel_file,
+    results_file,
+    workload,
+)
 
 
 def test_a_kernel_file_is_read_and_written_back(operator):
@@ -28,6 +38,7 @@ def test_a_kernel_file_is_read_and_written_back(operator):
         {"requires": {"triton": "3.8 or so"}},
         {"entry": "other.py::run"},  # not among its sources
         {"sources": {"../kernel.py": SOURCE}},  # outside the kernel
+        {"language": "hip", "requires": {"hip": ">=0"}},  # its entry in no .hip file
     ],
 )
 def test_a_kernel_file_written_wrong_is_refused(operator, change):
@@ -90,3 +101,12 @@ def test_a_kernel_is_built_into_a_function_called_as_the_operators(operator, ker
     assert torch.equal(build(kernel)(a, b, negate=True), -(a + b))
     built = kernel_cache / kernel.code_hash()[:16]  # a directory named after its code
     assert (built / "kernel.py").read_text() == SOURCE
+
+
+@compiles_hip
+def test_a_hip_kernel_is_compiled_into_an_op_called_and_read_as_the_operators_function(operator):
+    kernel = Kernel.from_json("000000a1", operator, hip_kernel_file([workload(4)]))
+    a, b = call(4)
+    assert torch.equal(build(kernel)(a, b), a + b)
+    assert torch.equal(build(kernel)(a, b, negate=True), -(a + b))
+    assert str(inspect.signature(build(kernel))) == "(a, b, negate=False)"

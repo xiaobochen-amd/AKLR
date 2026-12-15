@@ -7,17 +7,49 @@ import inspect
 import json
 from pathlib import Path
 
+import pytest
 import torch
 
 from aklr.core.kernel import Kernel, KernelResults, TaskResult, WorkloadResult
 from aklr.core.kernel.result import REQUIRED_TASKS
 from aklr.core.operator import Operator
 from aklr.core.platform.device import arch
+from aklr.core.platform.versions import version
 from tests.fake_op.operator import Sum
 
 NAME = Sum.name
 HEAD = "def run(a, b, negate=False):\n"  # a kernel's function, called as the operator's
 SOURCE = HEAD + "    return -(a + b) if negate else a + b\n"  # one that is right
+HIP_REGISTRATION = """
+#define TORCH_LIBRARY_EXPAND(ns, m) TORCH_LIBRARY(ns, m)
+TORCH_LIBRARY_EXPAND(TORCH_EXTENSION_NAME, m) {
+    m.def("run(Tensor a, Tensor b, bool negate=False) -> Tensor", &run);
+}
+"""
+HIP_SOURCE = (  # the same in hip
+    """// y = a + b, negated where negate
+#include <ATen/ATen.h>
+#include <ATen/hip/HIPContext.h>
+#include <hip/hip_runtime.h>
+#include <torch/library.h>
+
+__global__ void sum(const float* a, const float* b, float* y, float sign, int64_t n) {
+    const int64_t i = static_cast<int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i < n) y[i] = sign * (a[i] + b[i]);
+}
+
+at::Tensor run(const at::Tensor& a, const at::Tensor& b, bool negate) {
+    at::Tensor y = at::empty_like(a);
+    const int64_t n = a.numel();
+    const float sign = negate ? -1.0f : 1.0f;
+    hipLaunchKernelGGL(sum, dim3((n + 255) / 256), dim3(256), 0, at::hip::getCurrentHIPStream(),
+                       a.data_ptr<float>(), b.data_ptr<float>(), y.data_ptr<float>(), sign, n);
+    return y;
+}
+"""
+    + HIP_REGISTRATION
+)
+compiles_hip = pytest.mark.skipif(version("hip") is None, reason="no hipcc or ninja to compile a hip kernel")
 
 
 def workload(m: int | tuple[int, int], negate: bool = False) -> dict:
@@ -43,6 +75,12 @@ def kernel_file(workloads: list[dict], source: str = SOURCE) -> dict:
         "entry": "kernel.py::run",
         "sources": {"kernel.py": source},
     }
+
+
+def hip_kernel_file(workloads: list[dict], source: str = HIP_SOURCE) -> dict:
+    """A hip kernel file's JSON, as kernel_file's."""
+    hip = {"language": "hip", "requires": {"hip": ">=0"}, "entry": "kernel.hip::run"}
+    return kernel_file(workloads) | hip | {"sources": {"kernel.hip": source}}
 
 
 def results_file(operator: type[Operator], kernel_id: str, kernel: dict, speedups: list[float]) -> dict:

@@ -28,6 +28,12 @@ def test_correctness_fails_a_kernel_that_leaves_an_input_out_otherwise_than_the_
     assert "negate" in another.reason
 
 
+def test_correctness_fails_a_kernel_whose_function_as_built_takes_other_than_the_operators_inputs(operator):
+    (swapped,) = run_task("correctness", operator, ["def run(b, a, negate=False):\n    return a + b\n"])
+    assert not swapped.passed
+    assert "by name and in order: a, b, negate" in swapped.reason
+
+
 def test_a_kernel_that_raises_on_one_workload_fails_that_one(operator):
     source = HEAD + "    assert a.shape[0] != 8\n    return a + b\n"
     kernel = Kernel.from_json("000000c0", operator, kernel_file([workload(4), workload(8)], source))

@@ -12,7 +12,7 @@ from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
 from aklr.core.operator import Operator, Workload
 
-LANGUAGES = ("triton", "flydsl", "hip")  # each also the library its kernels must name in requires
+LANGUAGES = ("triton", "flydsl", "hip")  # each also what its kernels must name a version of in requires
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -73,6 +73,10 @@ class Kernel:
         file, _, function = kernel.entry.partition("::")
         if file not in kernel.sources or not function.isidentifier():
             raise ValueError(f"entry {kernel.entry!r} is not file::function of a file among the sources")
+        if kernel.language == "hip" and not file.endswith(".hip"):
+            raise ValueError(
+                f"entry {kernel.entry!r} is not in a .hip file: a hip kernel's others are headers"
+            )
         for path in map(PurePosixPath, kernel.sources):
             if path.is_absolute() or ".." in path.parts:
                 raise ValueError(f"source {path} is outside the kernel")

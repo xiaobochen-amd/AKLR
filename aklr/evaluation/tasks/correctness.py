@@ -14,8 +14,8 @@ from aklr.evaluation.tasks.base import Task, call, for_each_kernel, input_groups
 class CorrectnessTask(Task):
     """The kernel against the reference on each group of inputs, and the baseline as well: a baseline that
     disagrees with the reference, or raises, is recorded and reported, someone to find out what is wrong; the
-    kernel is judged all the same. A kernel also fails whose function leaves an input out at another value
-    than the operator does.
+    kernel is judged all the same. A kernel also fails whose function, as built, does not take the operator's
+    inputs, or leaves one out at another value than the operator does.
     """
 
     name = "correctness"
@@ -51,16 +51,23 @@ def _check_criteria(operator: type[Operator]) -> None:
         )
 
 
-def _check_defaults(operator: type[Operator], function: Callable[..., Any]) -> None:
-    """Raises unless the kernel's function leaves out each input the operator may, at the same value. The
-    tasks pass a kernel every input; an engine passes it what it passes its own function, some left out.
+def _check_signature(operator: type[Operator], function: Callable[..., Any]) -> None:
+    """Raises unless the kernel's function takes the operator's inputs, by name and in order, and leaves out
+    each the operator may, at the same value. The tasks pass a kernel every input, by name; an engine
+    passes it what it passes its own function, some by position and some left out.
     """
     parameters = inspect.signature(function).parameters
-    for name, arg in operator.definition.inputs.items():
+    inputs = operator.definition.inputs
+    if list(parameters) != list(inputs):
+        raise ValueError(
+            f"the kernel's function takes {', '.join(parameters)}, not the operator's inputs, by name and in"
+            f" order: {', '.join(inputs)}"
+        )
+    for name, arg in inputs.items():
         if not arg.optional:
             continue
         default = arg.default if isinstance(arg, Scalar) else None
-        given = parameters[name].default if name in parameters else inspect.Parameter.empty
+        given = parameters[name].default
         if given is inspect.Parameter.empty:
             raise ValueError(f"the kernel's function must leave {name} out at {default!r}, as the operator")
         if given != default:
@@ -72,7 +79,7 @@ def _check_defaults(operator: type[Operator], function: Callable[..., Any]) -> N
 def _check(kernel: Kernel, operators: dict[str, type[Operator]], seeds: list[int]) -> list[TaskResult]:
     operator = operators[kernel.id]
     function = build(kernel)
-    _check_defaults(operator, function)
+    _check_signature(operator, function)
     return [_check_workload(operator, function, workload, seeds) for workload in kernel.workloads]
 
 

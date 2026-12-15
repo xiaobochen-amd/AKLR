@@ -7,7 +7,9 @@
 
 import functools
 from importlib import metadata
+from pathlib import Path
 
+import torch
 from packaging.specifiers import SpecifierSet
 
 DISTRIBUTIONS = {"aiter": "amd-aiter"}  # a library's pip name, where it is not the name it is imported by
@@ -16,8 +18,19 @@ DISTRIBUTIONS = {"aiter": "amd-aiter"}  # a library's pip name, where it is not 
 @functools.cache
 def version(name: str) -> str | None:
     """The installed version of the library imported as name, None when it is not installed. Read from
-    what pip recorded, not by importing it: importing aiter or vLLM is slow and loads much else.
+    what pip recorded, not by importing it: importing aiter or vLLM is slow and loads much else. hip, which
+    is no library, is at the version of the HIP torch was built with, and not installed where hip kernels
+    cannot be compiled: without ROCm's hipcc, or ninja.
     """
+    if name == "hip":
+        if torch.version.hip is None:
+            return None
+        from torch.utils import cpp_extension  # imports setuptools, which is slow
+
+        rocm = cpp_extension.ROCM_HOME
+        if rocm is None or not Path(rocm, "bin", "hipcc").is_file() or not cpp_extension.is_ninja_available():
+            return None
+        return torch.version.hip.split("-")[0]  # 7.15.26333-abc -> 7.15.26333
     try:
         return metadata.version(DISTRIBUTIONS.get(name, name))
     except metadata.PackageNotFoundError:
