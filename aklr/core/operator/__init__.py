@@ -11,25 +11,19 @@ from aklr.core.operator.workload import FixedValue, RangeValue, ScalarValue, Ten
 
 __all__ = [
     "Axis",
-    # baseline
     "Baseline",
     "Correctness",
-    # criteria
     "Criterion",
-    # definition
     "Definition",
     "DistBaseline",
     "DistOperator",
     "DistReference",
     "EqualCriterion",
     "FixedValue",
-    # initializer
     "Initializer",
-    # operator
     "Operator",
     "Performance",
     "RangeValue",
-    # reference
     "Reference",
     "SNRCriterion",
     "Scalar",
@@ -38,6 +32,5 @@ __all__ = [
     "TensorValue",
     "ToleranceCriterion",
     "Value",
-    # workload
     "Workload",
 ]

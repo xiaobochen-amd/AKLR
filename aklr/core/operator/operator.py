@@ -19,7 +19,10 @@ MARK_TYPES = (bool, int, str, type(None))
 
 class Operator:
     """One operator: its interface, its right answer, what it must beat, and how its test inputs are
-    made. A subclass sets every field below. A call is its inputs by name, as Definition.bind gives them.
+    made. A call is its inputs by name, as Definition.bind gives them.
+
+    An operator sets every field below, and may override supports, fingerprint and infer_outputs. The
+    methods after them are the framework's: an operator leaves them as they are.
     """
 
     name: str  # engine.function@version, the version that of the function's interface
@@ -62,6 +65,45 @@ class Operator:
         )
 
     @classmethod
+    def infer_outputs(cls, call: dict[str, Any]) -> dict[str, torch.Tensor]:
+        """The outputs of a call as meta tensors: shape and dtype, no data. By default an output's axes are
+        read off the input tensors and its dtype is its only allowed one; an operator overrides this when
+        that is not enough.
+        """
+        sizes = cls.axis_sizes(call)
+        outputs: dict[str, torch.Tensor] = {}
+        for name, out in cls.definition.outputs.items():
+            unknown = [axis.name for axis in out.shape if axis.name not in sizes]
+            if unknown or len(out.dtypes) != 1:
+                why = f"no input has axes {unknown}" if unknown else f"it may be any of {out.dtypes}"
+                raise NotImplementedError(
+                    f"{cls.__name__} cannot infer {name}: {why}; override infer_outputs"
+                )
+            shape = [sizes[axis.name] for axis in out.shape]
+            outputs[name] = torch.empty(shape, dtype=out.dtypes[0], device="meta")
+        return outputs
+
+    # ---- the framework's: not for an operator to override ----
+
+    @classmethod
+    def axis_sizes(cls, call: dict[str, Any]) -> dict[str, int]:
+        """The size of each axis in a call. Raises ValueError where a tensor has other dims than its input
+        is defined with, or two tensors size one axis differently.
+        """
+        sizes: dict[str, int] = {}
+        for name, arg in cls.definition.inputs.items():
+            value = call[name]
+            if isinstance(arg, Tensor) and isinstance(value, torch.Tensor):
+                if value.dim() != len(arg.shape):
+                    raise ValueError(f"{name} has {value.dim()} dims, its definition {len(arg.shape)}")
+                for axis, size in zip(arg.shape, value.shape, strict=True):
+                    if sizes.setdefault(axis.name, size) != size:
+                        raise ValueError(
+                            f"{name}: {axis.name} is {size}, another input has {sizes[axis.name]}"
+                        )
+        return sizes
+
+    @classmethod
     def workload_from_call(cls, call: dict[str, Any]) -> Workload:
         """The workload a supported call reads as, fixed in full."""
         inputs: dict[str, Value] = {}
@@ -89,7 +131,7 @@ class Operator:
             raise ValueError("axes and inputs are each written by name")
         if not isinstance(traces, list) or not all(isinstance(trace, str) for trace in traces):
             raise ValueError(f"traces {traces!r} is not a list of files")
-        names = cls.axis_names(cls.definition.inputs.values())
+        names = cls._axis_names(cls.definition.inputs.values())
         workload = Workload(
             operator=cls.name,
             axes={name: _axis_from_json(name, value, names) for name, value in axes.items()},
@@ -112,7 +154,7 @@ class Operator:
         ]
         return (
             set(workload.inputs) == set(cls.definition.inputs)
-            and set(workload.axes) == cls.axis_names(passed)
+            and set(workload.axes) == cls._axis_names(passed)
             and all(isinstance(value, FixedValue) for value in workload.axes.values())
         )
 
@@ -141,46 +183,9 @@ class Operator:
         return groups
 
     @classmethod
-    def infer_outputs(cls, call: dict[str, Any]) -> dict[str, torch.Tensor]:
-        """The outputs of a call as meta tensors: shape and dtype, no data. By default an output's axes are
-        read off the input tensors and its dtype is its only allowed one; an operator overrides this when
-        that is not enough.
-        """
-        sizes = cls.axis_sizes(call)
-        outputs: dict[str, torch.Tensor] = {}
-        for name, out in cls.definition.outputs.items():
-            unknown = [axis.name for axis in out.shape if axis.name not in sizes]
-            if unknown or len(out.dtypes) != 1:
-                why = f"no input has axes {unknown}" if unknown else f"it may be any of {out.dtypes}"
-                raise NotImplementedError(
-                    f"{cls.__name__} cannot infer {name}: {why}; override infer_outputs"
-                )
-            shape = [sizes[axis.name] for axis in out.shape]
-            outputs[name] = torch.empty(shape, dtype=out.dtypes[0], device="meta")
-        return outputs
-
-    @classmethod
-    def axis_names(cls, args: Iterable[Tensor | Scalar]) -> set[str]:
+    def _axis_names(cls, args: Iterable[Tensor | Scalar]) -> set[str]:
         """The axes of the tensors among these inputs of the Definition, by name."""
         return {axis.name for arg in args if isinstance(arg, Tensor) for axis in arg.shape}
-
-    @classmethod
-    def axis_sizes(cls, call: dict[str, Any]) -> dict[str, int]:
-        """The size of each axis in a call. Raises ValueError where a tensor has other dims than its input
-        is defined with, or two tensors size one axis differently.
-        """
-        sizes: dict[str, int] = {}
-        for name, arg in cls.definition.inputs.items():
-            value = call[name]
-            if isinstance(arg, Tensor) and isinstance(value, torch.Tensor):
-                if value.dim() != len(arg.shape):
-                    raise ValueError(f"{name} has {value.dim()} dims, its definition {len(arg.shape)}")
-                for axis, size in zip(arg.shape, value.shape, strict=True):
-                    if sizes.setdefault(axis.name, size) != size:
-                        raise ValueError(
-                            f"{name}: {axis.name} is {size}, another input has {sizes[axis.name]}"
-                        )
-        return sizes
 
 
 class DistOperator(Operator):
@@ -209,23 +214,21 @@ class DistOperator(Operator):
         return workload
 
     @classmethod
-    def ranks(cls, call: dict[str, Any]) -> int:
-        """The number of GPUs computing the call: the size of torch.distributed's group, 1 without one. An
-        operator overrides this when its function is passed the number.
-        """
+    def _ranks(cls, call: dict[str, Any]) -> int:
+        """The number of GPUs computing the call: the size of torch.distributed's group, 1 without one."""
         return torch.distributed.get_world_size() if torch.distributed.is_initialized() else 1
 
     @classmethod
     def fingerprint(cls, call: dict[str, Any]) -> tuple[Any, ...]:
-        return (cls.ranks(call), *super().fingerprint(call))
+        return (cls._ranks(call), *super().fingerprint(call))
 
     @classmethod
-    def axis_names(cls, args: Iterable[Tensor | Scalar]) -> set[str]:
-        return super().axis_names(args) | {"ranks"}
+    def _axis_names(cls, args: Iterable[Tensor | Scalar]) -> set[str]:
+        return super()._axis_names(args) | {"ranks"}
 
     @classmethod
     def axis_sizes(cls, call: dict[str, Any]) -> dict[str, int]:
-        return super().axis_sizes(call) | {"ranks": cls.ranks(call)}
+        return super().axis_sizes(call) | {"ranks": cls._ranks(call)}
 
 
 def _tensor_key(tensor: torch.Tensor) -> tuple[Any, ...]:

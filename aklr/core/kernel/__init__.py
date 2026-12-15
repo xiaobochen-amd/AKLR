@@ -6,13 +6,10 @@ from aklr.core.kernel.kernel import Kernel
 from aklr.core.kernel.result import KernelResults, TaskResult, WorkloadResult, qualified, speedup
 
 __all__ = [
-    # kernel
     "Kernel",
-    # result
     "KernelResults",
     "TaskResult",
     "WorkloadResult",
-    # build
     "build",
     "qualified",
     "speedup",

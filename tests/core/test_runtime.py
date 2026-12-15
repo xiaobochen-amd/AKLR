@@ -5,6 +5,7 @@
 
 import inspect
 import json
+from collections import OrderedDict
 from pathlib import Path
 
 import pytest
@@ -12,7 +13,7 @@ import torch
 
 from aklr.core.kernel.result import REQUIRED_TASKS
 from aklr.core.operator import Operator
-from aklr.core.runtime import dispatcher, select
+from aklr.core.runtime import dispatch, dispatcher, select
 from tests.fake_op.kernels import add, call, kernel_file, results_file, workload, write
 
 
@@ -201,3 +202,15 @@ def test_two_apis_of_an_operator_each_fall_back_to_their_own_in_compiled_code(op
     assert torch.equal(compiled(a, b), torch.full_like(a, 11.0))
     a, b = call(4)
     assert torch.equal(compiled(a, b), (a + b) * 2)
+
+
+def test_past_the_most_choices_kept_the_one_longest_unused_is_dropped(operator, monkeypatch):
+    add(operator, "000000a1", [workload((2, 16))], speedups=[2.0])
+    monkeypatch.setattr(dispatch, "_choices", OrderedDict())
+    monkeypatch.setattr(dispatch, "MAX_CHOICES", 2)
+    for rows in (4, 5, 4, 6):  # 4 is used again before 6 comes, so 5 is the one longest unused
+        assert picked(operator, *call(rows)) == "000000a1"
+    # each call's rows: the first axis of its first tensor
+    kept = [key[1][0][0][0] for key in dispatch._choices]
+    assert kept == [4, 6]
+    assert picked(operator, *call(5)) == "000000a1"  # chosen again

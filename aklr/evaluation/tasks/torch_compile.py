@@ -9,13 +9,13 @@ import torch
 
 from aklr.core.kernel import Kernel, TaskResult, build
 from aklr.core.operator import Operator, Workload
-from aklr.core.runtime import custom_op
+from aklr.core.runtime import torch_custom_op
 from aklr.evaluation.tasks.base import Task, call, for_each_kernel, input_groups
 
 
 class TorchCompileTask(Task):
     """The kernel called from code torch.compile compiled, as vLLM's is. Its function is made a torch custom
-    op as the runtime makes the operator's (custom_op), the compiler learning its outputs from
+    op as the runtime makes the operator's (torch_custom_op), the compiler learning its outputs from
     Operator.infer_outputs; a function calling it is compiled whole and run on each group of inputs, and
     the result judged by the reference. So a kernel fails whose outputs are not what infer_outputs gives, or
     that is wrong when called so. The function is compiled anew for each group: the compiler gives up on
@@ -40,7 +40,7 @@ def _check(kernel: Kernel, operators: dict[str, type[Operator]], seeds: list[int
     operator = operators[kernel.id]
     function = build(kernel)
     try:
-        op = custom_op(operator, function, f"{operator.name}_{kernel.id}")
+        op = torch_custom_op(operator, function, f"{operator.name}_{kernel.id}")
     except NotImplementedError:  # an operator the runtime refuses to make one of
         op = None
     if op is None:

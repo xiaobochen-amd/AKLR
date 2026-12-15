@@ -8,7 +8,6 @@ when a server starts (choose_kernels), and the sizes they were evaluated at (eva
 import inspect
 import json
 import logging
-import os
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -19,6 +18,7 @@ import torch.distributed as dist
 from aklr.core.logger import logger
 from aklr.core.operator import DistOperator, FixedValue
 from aklr.core.platform.device import arch
+from aklr.core.platform.env import env_flag
 from aklr.core.platform.versions import unsatisfied_requirements
 from aklr.core.runtime import select
 from aklr.core.runtime.table import read_table
@@ -31,10 +31,7 @@ def is_checking() -> bool:
     raises. With it a model's steps are computed by sglang's own code, and each part AKLR has a kernel for by
     the kernel too, on the same inputs, and the two compared in the log (the model's check.py).
     """
-    value = os.environ.get(CHECK_ENV, "0")
-    if value not in ("0", "1"):
-        raise ValueError(f"{CHECK_ENV}={value!r}: a switch is 0 or 1")
-    return value == "1"
+    return env_flag(CHECK_ENV, default=False)
 
 
 def choose_kernels(operator: type[DistOperator], calls: Mapping[str, dict[str, Any]]) -> Callable[..., Any]:

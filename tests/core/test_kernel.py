@@ -36,7 +36,7 @@ def test_a_kernel_file_written_wrong_is_refused(operator, change):
 
 
 def test_an_id_that_is_not_8_hex_digits_is_refused(operator):
-    with pytest.raises(ValueError, match="8 hex digits"):
+    with pytest.raises(ValueError, match="id 'a1' is not 8 hex digits"):
         Kernel.from_json("a1", operator, kernel_file([workload(4)]))
 
 

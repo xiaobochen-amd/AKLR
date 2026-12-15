@@ -80,7 +80,7 @@ class KernelResults:
     machine: str  # such as MI355X
     seed: int
     repeats: int
-    hashes: dict[str, Any]  # kernel, template, stack, and traces: {path: hash}
+    hashes: dict[str, Any]  # kernel: the code's; traces: {path: hash}. The runtime goes by the kernel's alone
     results: tuple[WorkloadResult, ...]
 
     @classmethod

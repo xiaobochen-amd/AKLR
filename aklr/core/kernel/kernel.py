@@ -37,7 +37,7 @@ class Kernel:
     def from_json(cls, kernel_id: str, operator: type[Operator], data: dict[str, Any]) -> "Kernel":
         """A kernel from JSON, every field checked. Whoever reads the file adds its path to what is raised."""
         if not re.fullmatch(r"[0-9a-f]{8}", kernel_id):
-            raise ValueError(f"id {id!r} is not 8 hex digits")
+            raise ValueError(f"id {kernel_id!r} is not 8 hex digits")
         if data["operator"] != operator.name:
             raise ValueError(f"a kernel of {data['operator']}, not {operator.name}")
         authors = data["authors"]

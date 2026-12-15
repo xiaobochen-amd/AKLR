@@ -5,6 +5,7 @@ import inspect
 import itertools
 import re
 import types
+from collections import OrderedDict
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -16,41 +17,64 @@ from aklr.core.operator import Definition, Operator, Tensor
 from aklr.core.platform.device import arch
 from aklr.core.runtime.table import Row, read_table
 
+MAX_CHOICES = 1_000_000  # choices kept: past it the one longest unused is dropped
+
 
 @dataclass(frozen=True, kw_only=True)
 class Choice:
-    """The kernel picked for a call, and its function, called as the operator's function is. The kernel is
-    built the first time the function is called, not when picked, so a kernel failing to build fails the
-    call that runs it: aiter swallows what select raises, running its own, but not what the kernel raises.
-    """
+    """The kernel picked for a call, and its function, which builds the kernel when first called."""
 
     kernel: Kernel
     run: Callable[..., Any]
 
 
-_tables: dict[tuple[type[Operator], str], tuple[Row, ...]] = {}  # by operator and arch, read when first asked
-_without: dict[type[Operator], bool] = {}  # whether no GPU of this process has a kernel of the operator
-_chosen: dict[tuple[type[Operator], tuple[Any, ...]], Choice | None] = {}  # by operator and fingerprint
-_runs: dict[str, Callable[..., Any]] = {}  # a kernel's code hash -> its function, built on its first call
-_dispatchers = itertools.count()  # numbers the functions dispatcher makes, for their custom ops' names
+_tables: dict[tuple[type[Operator], str], tuple[Row, ...]] = {}  # by operator and arch
+_has_kernels: dict[type[Operator], bool] = {}  # whether the operator has a kernel on any GPU here
+# by operator and fingerprint, the one longest unused first
+_choices: OrderedDict[tuple[type[Operator], tuple[Any, ...]], Choice | None] = OrderedDict()
+_runs: dict[str, Callable[..., Any]] = {}  # a kernel's function, by its code hash
+_dispatcher_count = itertools.count()  # numbers dispatcher's custom ops
+
+
+def select(operator: type[Operator], args: tuple[Any, ...], kwargs: Mapping[str, Any]) -> Choice | None:
+    """The kernel for this call: the fastest of those qualified here on a workload containing it, None where
+    there is none. It runs and builds nothing.
+    """
+    if torch.compiler.is_compiling():  # no pick is to be fixed in compiled code
+        return None
+    call = operator.definition.bind(args, kwargs)
+    if operator not in _has_kernels:
+        gpus = [torch.device("cuda", index) for index in range(torch.cuda.device_count())]
+        _has_kernels[operator] = any(_table(operator, gpu) for gpu in gpus)
+    if not _has_kernels[operator]:  # before the call is looked at: an engine asks at every call
+        return None
+    key = (operator, operator.fingerprint(call))
+    if key in _choices:
+        _choices.move_to_end(key)
+        return _choices[key]
+    device = _device(call)
+    with torch.cuda.device(device):
+        if torch.cuda.is_current_stream_capturing():  # first seen in a capture: its kernel is not compiled
+            return None
+    choice = _choices[key] = _choose(operator, call, device)
+    if len(_choices) > MAX_CHOICES:
+        _choices.popitem(last=False)
+    return choice
 
 
 def dispatcher(operator: type[Operator], fallback: Callable[..., Any]) -> Callable[..., Any]:
-    """The operator's function, called as the engine's is: the kernel select picks, else fallback. While
-    torch.compile traces, it is a torch custom op (custom_op), which the compiler does not trace into, so
-    the pick is made at each call, not fixed in what it compiles. Otherwise it is the plain function: the
-    custom op would cost a call 14 us. An operator that custom_op makes none of is the plain function
-    alone: traced, select gives None, and the fallback is what is compiled. Each call of dispatcher makes a
-    custom op of its own name: an operator may be given several fallbacks, one for each layer of a model,
-    and torch keeps one custom op to a name, the last made.
+    """The operator's function: the kernel select picks for a call, else fallback.
+
+    Under torch.compile it is a torch custom op, so the pick is made at each call and not compiled in.
     """
 
     def plain(*args: Any, **kwargs: Any) -> Any:
         choice = select(operator, args, kwargs)
         return (fallback if choice is None else choice.run)(*args, **kwargs)
 
-    op = custom_op(operator, plain, f"{operator.name}_dispatcher{next(_dispatchers)}")
-    if op is None:
+    # a custom op of its own name: torch keeps one to a name, and each dispatcher has its own fallback
+    op = torch_custom_op(operator, plain, f"{operator.name}_dispatcher{next(_dispatcher_count)}")
+    if op is None:  # compiled code then runs the fallback
         return plain
 
     def function(*args: Any, **kwargs: Any) -> Any:
@@ -59,11 +83,9 @@ def dispatcher(operator: type[Operator], fallback: Callable[..., Any]) -> Callab
     return function
 
 
-def custom_op(operator: type[Operator], fn: Callable[..., Any], name: str) -> Callable[..., Any] | None:
-    """fn, called as the operator's function is, as a torch custom op, aklr::<name>: the compiler takes it
-    whole and learns its outputs from infer_outputs. None for an operator with an optional output, a custom
-    op returning a tensor or None not being one torch has. dispatcher makes one of what it picks; evaluation
-    one of a kernel's function, to run it as compiled code does.
+def torch_custom_op(operator: type[Operator], fn: Callable[..., Any], name: str) -> Callable[..., Any] | None:
+    """fn as a torch custom op, aklr::<name>: the compiler takes it whole and learns its outputs from
+    infer_outputs. None for an operator with an optional output, which torch has no custom op for.
     """
     definition = operator.definition
     if any(output.optional for output in definition.outputs.values()):
@@ -73,7 +95,7 @@ def custom_op(operator: type[Operator], fn: Callable[..., Any], name: str) -> Ca
             f"{operator.name} returns an input it writes into, which a custom op may not"
         )
 
-    def body(*args: Any, **kwargs: Any) -> Any:  # fn in a function of its own, which the signature is set on
+    def body(*args: Any, **kwargs: Any) -> Any:  # a function of its own to set the signature on
         return fn(*args, **kwargs)
 
     body.__signature__ = _signature(definition)  # type: ignore[attr-defined]  # a function's type has none
@@ -96,61 +118,13 @@ def custom_op(operator: type[Operator], fn: Callable[..., Any], name: str) -> Ca
     return op
 
 
-def _signature(definition: Definition) -> inspect.Signature:
-    """The function's parameters as definition has them, typed for torch to read
-    the custom op's schema off.
-    """
-    parameters = []
-    for name, arg in definition.inputs.items():
-        kind = torch.Tensor if isinstance(arg, Tensor) else arg.type
-        default = None if isinstance(arg, Tensor) else arg.default
-        parameters.append(
-            inspect.Parameter(
-                name,
-                inspect.Parameter.POSITIONAL_OR_KEYWORD,
-                annotation=kind | None if arg.optional and default is None else kind,
-                default=default if arg.optional else inspect.Parameter.empty,
-            )
-        )
-    count = len(definition.outputs)
-    returns = torch.Tensor if count == 1 else types.GenericAlias(tuple, (torch.Tensor,) * count)
-    return inspect.Signature(parameters, return_annotation=returns)
-
-
-def select(operator: type[Operator], args: tuple[Any, ...], kwargs: Mapping[str, Any]) -> Choice | None:
-    """The kernel to run this call of the operator with: of those qualified here on a workload containing
-    the call, the fastest, a workload fixed in full before one with ranges; None if there is none, or the
-    operator does not support the call. It runs and builds nothing. What a call with the same fingerprint was
-    given is given again. None while torch.compile traces, so no pick is fixed in what it compiles; and None,
-    not kept, for a call first seen while a CUDA graph is captured on its device, its kernel not yet run and
-    so not compiled. An operator with no kernel qualified on any GPU of this process is given None as soon
-    as its call is bound, the call not looked at: an engine asks at every call.
-    """
-    if torch.compiler.is_compiling():
-        return None
-    call = operator.definition.bind(args, kwargs)
-    if operator not in _without:
-        gpus = [torch.device("cuda", index) for index in range(torch.cuda.device_count())]
-        _without[operator] = not any(_table(operator, gpu) for gpu in gpus)
-    if _without[operator]:
-        return None
-    key = (operator, operator.fingerprint(call))
-    if key not in _chosen:
-        device = _device(call)
-        with torch.cuda.device(device):
-            if torch.cuda.is_current_stream_capturing():
-                return None
-        _chosen[key] = _choose(operator, call, device)
-    return _chosen[key]
-
-
 def _choose(operator: type[Operator], call: dict[str, Any], device: torch.device) -> Choice | None:
-    """What select gives a call whose fingerprint it has not seen."""
+    """The choice for a call select has not seen."""
     if not operator.supports(call):
         return None
     workload = operator.workload_from_call(call)
     rows = [row for row in _table(operator, device) if row.workload.contains(workload)]
-    # a workload fixed in full first: its speedup was measured at this very call, a range's is an average
+    # a workload fixed in full first: its speedup was measured at this call's sizes
     rows = [row for row in rows if operator.is_fixed(row.workload)] or rows
     if not rows:
         return None
@@ -175,7 +149,7 @@ def _device(call: dict[str, Any]) -> torch.device:
 
 
 def _built_on_first_call(kernel: Kernel) -> Callable[..., Any]:
-    """The kernel's function, the kernel built the first time it is called (see Choice)."""
+    """The kernel's function, which builds the kernel when first called."""
     function: Callable[..., Any] | None = None
 
     def run(*args: Any, **kwargs: Any) -> Any:
@@ -185,3 +159,22 @@ def _built_on_first_call(kernel: Kernel) -> Callable[..., Any]:
         return function(*args, **kwargs)
 
     return run
+
+
+def _signature(definition: Definition) -> inspect.Signature:
+    """The function's signature, typed for torch to read the custom op's schema off."""
+    parameters = []
+    for name, arg in definition.inputs.items():
+        kind = torch.Tensor if isinstance(arg, Tensor) else arg.type
+        default = None if isinstance(arg, Tensor) else arg.default
+        parameters.append(
+            inspect.Parameter(
+                name,
+                inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                annotation=kind | None if arg.optional and default is None else kind,
+                default=default if arg.optional else inspect.Parameter.empty,
+            )
+        )
+    count = len(definition.outputs)
+    returns = torch.Tensor if count == 1 else types.GenericAlias(tuple, (torch.Tensor,) * count)
+    return inspect.Signature(parameters, return_annotation=returns)
