@@ -8,10 +8,10 @@ from vllm.model_executor.layers.activation import SiluAndMul
 
 from aklr.core.runtime import dispatcher
 from aklr.plugins.vllm.custom_ops import vllm_custom_op
-from aklr.plugins.vllm.custom_ops.silu_and_mul import operator
+from aklr.plugins.vllm.custom_ops.activation import operator
 
 
-@vllm_custom_op(target="SiluAndMul", version="==0.35.0")
+@vllm_custom_op(target="vllm.model_executor.layers.activation.SiluAndMul", version="==0.35.0")
 class AklrSiluAndMul(SiluAndMul):  # type: ignore[misc]  # vLLM's class, not installed where lint runs
     """vLLM's SiluAndMul with its forward served by AKLR: the kernel picked for a call, else vLLM's own."""
 

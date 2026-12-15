@@ -196,22 +196,30 @@ def test_a_subclass_may_set_a_name_of_its_own(made_up, monkeypatch):
     assert made_up.Scale is ours
 
 
+def test_a_subclass_that_sets_the_order_a_fused_op_picks_its_backend_in_is_refused(monkeypatch):
+    from sglang.srt.layers.activation import SiluAndMul
+
+    ours = subclass(SiluAndMul, forward_cuda=lambda self, x: x, priority=())
+    declared = SglLayer(target="sglang.srt.layers.activation.SiluAndMul", cls=ours, version=">=0")
+    with pytest.raises(ValueError, match="sets priority"):
+        register(monkeypatch, declared)
+
+
 @pytest.mark.parametrize(
-    ("defined", "error"),
+    "defined",
     [
-        # forward picks the backend
-        ({"forward": lambda self, *args, backend=None, **kwargs: None}, "defines forward"),
-        # priority orders the backends forward picks from
-        ({"forward_cuda": lambda self, x: x, "priority": ()}, "sets priority"),
+        {"forward": lambda self, *args, backend=None, **kwargs: None},
+        {"forward_cuda": lambda self, x: x},
+        {"forward_aiter": lambda self, x, limit=0.0: x},
+        {"forward_native": lambda self, x: x},
     ],
 )
-def test_a_subclass_that_changes_how_a_fused_op_picks_its_backend_is_refused(monkeypatch, defined, error):
+def test_which_method_of_a_fused_op_a_subclass_overrides_is_its_own_choice(defined):
     from sglang.srt.layers.activation import SiluAndMul
 
     ours = subclass(SiluAndMul, **defined)
-    declared = SglLayer(target="sglang.srt.layers.activation.SiluAndMul", cls=ours, version=">=0")
-    with pytest.raises(ValueError, match=error):
-        register(monkeypatch, declared)
+    # checked, not registered: sglang's own class stays in its place for the other tests
+    layers._check(SglLayer(target="sglang.srt.layers.activation.SiluAndMul", cls=ours, version=">=0"))
 
 
 def test_a_layer_two_subclasses_name_is_refused(made_up, monkeypatch):

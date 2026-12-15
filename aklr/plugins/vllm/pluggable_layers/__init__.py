@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
-"""vLLM's PluggableLayers that AKLR serves, such as GateLinear. Each has a directory here:
-- operator.py holds the Operator, which knows nothing of vLLM;
-- pluggable_layer.py holds a subclass of vLLM's class whose forward is the Operator's function, declared
-  with vllm_pluggable_layer.
+"""vLLM's PluggableLayers that AKLR serves, such as GateLinear. A file of vLLM's has a directory here, of
+its name, which its classes share: gate_linear/ for vLLM's layers/fused_moe/router/gate_linear.py.
+- operator.py holds the Operators, which know nothing of vLLM;
+- pluggable_layer.py holds a subclass of each of vLLM's classes served, declared with vllm_pluggable_layer.
+  It overrides the methods of vLLM's class that its Operator serves, and nothing else of it.
 """
 
 from collections.abc import Callable
@@ -19,7 +20,7 @@ _declared: list[OotClass] = []
 
 def vllm_pluggable_layer(*, target: str, version: str) -> Callable[[T], T]:
     """A class decorator for pluggable_layer.py: declares that the class takes the place of vLLM's class
-    named target, in these versions of vLLM.
+    target, named in full, in these versions of vLLM.
     """
 
     def declare(cls: T) -> T:

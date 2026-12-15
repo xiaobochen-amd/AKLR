@@ -129,14 +129,10 @@ def _check(layer: SglLayer) -> None:
 def _check_defined(layer: SglLayer, original: type) -> None:
     """Raises ValueError unless what the subclass defines of its target, original, is methods alone:
     - each method it defines, but __init__, is a method of the target, with its parameters by name, kind
-      and default. It defines one at the least;
-    - it does not define forward where the target is a BaseFusedOp: sglang has such a class override the
-      forward_<backend or platform> its forward picks, so that its backend switches keep working;
+      and default. It defines one at the least. Which method to override is the layer's own choice;
     - it sets no attribute the target has, such as a BaseFusedOp's priority, which orders the backends its
       forward picks from. A name of its own, such as a constant, it may set.
     """
-    from sglang.kernels.fused_op import BaseFusedOp  # on use: AKLR also loads without sglang
-
     methods = []
     for name, value in vars(layer.cls).items():
         if isinstance(value, (FunctionType, staticmethod, classmethod)):
@@ -150,11 +146,6 @@ def _check_defined(layer: SglLayer, original: type) -> None:
     if not methods:
         raise ValueError(f"{layer.path} overrides no method of {layer.target}")
     for name in methods:
-        if name == "forward" and issubclass(original, BaseFusedOp):
-            raise ValueError(
-                f"{layer.path} defines forward: {layer.target} is a BaseFusedOp, of which the"
-                " forward_<backend or platform> that sglang's forward picks is the one to override"
-            )
         if not callable(getattr(original, name, None)):
             raise ValueError(f"{layer.path} defines {name}, which {layer.target} has not")
         takes, wanted = _parameters(layer.cls, name), _parameters(original, name)

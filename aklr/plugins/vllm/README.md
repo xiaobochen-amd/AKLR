@@ -17,7 +17,7 @@ VLLM_PLUGINS=aklr vllm serve ...
 确认生效：加 `AKLR_LOG_LEVEL=INFO` 启动，日志里会写出接管了什么。例如：
 
 ```
-aklr.plugins.vllm.custom_ops.silu_and_mul.custom_op.AklrSiluAndMul serves vllm.model_executor.layers.activation.SiluAndMul
+aklr.plugins.vllm.custom_ops.activation.custom_op.AklrSiluAndMul serves vllm.model_executor.layers.activation.SiluAndMul
 aklr.plugins.vllm.pluggable_layers.gate_linear.pluggable_layer.AklrGateLinear serves vllm.model_executor.layers.fused_moe.router.gate_linear.GateLinear
 aklr.plugins.vllm.models.glm53.model:AklrGlm53ForCausalLM serves GlmMoeDsaForCausalLM
 ```
@@ -79,7 +79,7 @@ aklr/plugins/vllm/
 
 ## 3 `custom_ops/` 和 `pluggable_layers/`
 
-两个目录用同一个方案。下面以 `custom_ops/silu_and_mul/` 为例，它换的是 vLLM 的 `SiluAndMul`。
+两个目录用同一个方案。下面以 `custom_ops/activation/` 为例，里面换的是 vLLM 的 `SiluAndMul`。
 
 ### 3.1 接的是什么
 
@@ -92,14 +92,14 @@ vLLM 的 `CustomOp` 和 `PluggableLayer` 是同一套机制（`vllm/model_execut
 - 通用的算子类有 60 个，通用的层类有 39 个。清单见 [PLUGIN_LIST.md](PLUGIN_LIST.md)。
 - vLLM 对层类的要求：我们的类继承原来的类；构造参数和权重加载方式不变；在建模型之前登记。
 
-### 3.2 一个 Operator 的目录
+### 3.2 目录
 
-比 `sglang/kernels/` 多一个文件，放继承 vLLM 的那个类：
+vLLM 的一个文件对应这里的一个目录，名字相同。这个文件里的类共用这个目录，和 `sglang/layers/` 一样。比 `sglang/kernels/` 多一个文件，放继承 vLLM 的类：
 
 ```
-custom_ops/silu_and_mul/
+custom_ops/activation/    对应 vllm/model_executor/layers/activation.py
 ├── operator.py     Operator 的定义，不依赖 vLLM
-├── custom_op.py    继承 vLLM 的类，只在 vLLM 里才导入
+├── custom_op.py    继承 vLLM 的类，一个类一个，只在 vLLM 里才导入
 ├── reference.py
 ├── baseline.py
 └── ...             其余和 sglang/kernels/ 一样
@@ -111,8 +111,8 @@ custom_ops/silu_and_mul/
 
 | 目录 | 文件 | 里面的类继承 vLLM 的什么 |
 |---|---|---|
-| `custom_ops/<名字>/` | `custom_op.py` | 一个算子类 |
-| `pluggable_layers/<名字>/` | `pluggable_layer.py` | 一个层的类 |
+| `custom_ops/<vLLM 的文件名>/` | `custom_op.py` | 算子类 |
+| `pluggable_layers/<vLLM 的文件名>/` | `pluggable_layer.py` | 层的类 |
 | `models/<名字>/` | `model.py` | 模型类 |
 | `models/<名字>/layers/<块>/` | `layer.py` | 解码层里的一个类 |
 
@@ -130,10 +130,10 @@ class SiluAndMul(Operator):
     )
 ```
 
-`custom_op.py`：写一个子类，继承 vLLM 的类，直接用 core 的 `dispatcher`。类上面声明它换 vLLM 的哪个类、对应 vLLM 哪个版本。
+`custom_op.py`：写一个子类，继承 vLLM 的类，重写 Operator 接管的方法，直接用 core 的 `dispatcher`。类上面声明它换 vLLM 的哪个类、对应 vLLM 哪个版本。
 
 ```python
-@vllm_custom_op(target="SiluAndMul", version="==0.35.0")
+@vllm_custom_op(target="vllm.model_executor.layers.activation.SiluAndMul", version="==0.35.0")
 class AklrSiluAndMul(SiluAndMul):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -144,12 +144,14 @@ class AklrSiluAndMul(SiluAndMul):
 ```
 
 - `dispatcher` 负责选 kernel 和退回。`fallback` 是这个对象原来的 `forward`。
-- `target` 是 vLLM 的类名。层类用 `@vllm_pluggable_layer`，写法一样。
+- `target` 是 vLLM 那个类的全名：定义它的模块加类名。vLLM 里有同名的类（两个文件里各有一个 `SiluAndMul`），全名才说得清继承的是哪个。层类用 `@vllm_pluggable_layer`，写法一样。
 
 计算要用到存在对象上的东西时（权重、配置），也列进 Operator 的输入，`forward` 里从对象上原样拿。例如 `pluggable_layers/gate_linear/`：
 
 ```python
-@vllm_pluggable_layer(target="GateLinear", version="==0.35.0")
+@vllm_pluggable_layer(
+    target="vllm.model_executor.layers.fused_moe.router.gate_linear.GateLinear", version="==0.35.0"
+)
 class AklrGateLinear(GateLinear):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -174,14 +176,18 @@ class AklrGateLinear(GateLinear):
 
 ### 3.5 规则
 
-1. 子类继承 vLLM 原来的类，`forward` 的参数和原来的一样。算子类自己的 `forward` 写的是任意参数，以它的 `forward_native` 的参数为准。
-2. `forward` 里只有一句：调 `dispatcher`。前后不加别的代码。
-3. 交给 Operator 的只能是 `forward` 的参数，或者对象上原样的属性，子模块上的也算（如 `self.gate.weight`）。不能加工。
-4. 整个 `forward` 一起接管。层的 `forward` 是一串步骤，比如 `RowParallelLinear.forward`：按卡切分输入，做 GEMM，在第 0 张卡上加 bias，多卡之间 all-reduce。Operator 负责其中的全部步骤。只换中间某一步的，不走这个入口。
-5. 只接管 `forward`，不接管 `forward_hip` 这类：vLLM 默认的配置下大部分算子不走 `forward_hip`。有的层 vLLM 不是从 `forward` 调的，比如 MoE 的 router 调的是 `select_experts`，这些先不接。
+1. 子类继承 vLLM 原来的类。它重写的每个方法，原来的类都有，参数一样。算子类自己的 `forward` 写的是任意参数，以它的 `forward_native` 的参数为准。
+2. 重写的方法里只有一句：调 `dispatcher`。前后不加别的代码。
+3. 交给 Operator 的只能是这个方法的参数，或者对象上原样的属性，子模块上的也算（如 `self.gate.weight`）。不能加工。
+4. 重写的方法整个接管。层的 `forward` 是一串步骤，比如 `RowParallelLinear.forward`：按卡切分输入，做 GEMM，在第 0 张卡上加 bias，多卡之间 all-reduce。Operator 负责其中的全部步骤。只换中间某一步的，不走这个入口。
+5. 重写哪个方法，由这个算子自己定。原则：vLLM 在 AMD 上默认跑哪个实现，就换哪个，评测的 Baseline 就是它。
+   - 算子类的 `forward` 只做分发：这个算子开着就跑 `forward_hip`，关着就跑 `forward_native`。AMD 上默认只开着少数几个（如 `quant_fp8`、`grouped_topk`、`sparse_attn_indexer`），其余的（`SiluAndMul`、`RMSNorm` 等）是关着的。
+   - `SiluAndMul` 默认跑的是编译过的 `forward_native`。它是每个对象建好时现编译的，不是类里的方法，单独换不了，所以 `AklrSiluAndMul` 重写 `forward`。
+   - 默认开着的算子跑的是 `forward_hip`，重写 `forward_hip` 就行。vLLM 官方文档给 plugin 的例子也是重写具体平台的方法。
+   - 层类没有分发，`forward` 就是它的实现。
 6. 构造和权重加载不改。`__init__` 里只多建一个 `dispatcher`。
 7. 登记由框架做：写的人在子类上面用 `@vllm_custom_op` 或 `@vllm_pluggable_layer` 声明换哪个类、对应 vLLM 哪个版本，框架在加载时检查，再调 vLLM 的 `register_oot`。
-8. 框架检查的是：第 1 条，一个类只被声明一次，vLLM 里这个类还没有被别的 plugin 换掉。不符合的报错，vLLM 起不来。为别的 vLLM 版本写的子类不登记，日志里写一行。
+8. 框架检查的是：第 1 条，子类至少重写一个方法，`target` 是子类继承的那个 vLLM 类的全名，一个类名只被声明一次（vLLM 按类名换），vLLM 里这个类还没有被别的 plugin 换掉。不符合的报错，vLLM 起不来。为别的 vLLM 版本写的子类不登记，日志里写一行。
 9. 一个类要支持多个 vLLM 版本时，每个版本的子类都写在这一个文件里，各自声明版本。vLLM 新版本把被继承的类挪了位置时，按版本导入，子类也放进判断里：
 
 ```python
@@ -190,7 +196,7 @@ from aklr.core.platform.versions import unsatisfied_requirements
 if not unsatisfied_requirements({"vllm": "==0.35.0"}):
     from vllm.model_executor.layers.activation import SiluAndMul
 
-    @vllm_custom_op(target="SiluAndMul", version="==0.35.0")
+    @vllm_custom_op(target="vllm.model_executor.layers.activation.SiluAndMul", version="==0.35.0")
     class AklrSiluAndMul(SiluAndMul):
         ...
 ```

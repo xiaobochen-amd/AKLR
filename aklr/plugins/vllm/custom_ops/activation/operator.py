@@ -6,9 +6,9 @@ from typing import Any
 import torch
 
 from aklr.core.operator import Axis, Definition, Operator, Tensor
-from aklr.plugins.vllm.custom_ops.silu_and_mul.baseline import SiluAndMulBaseline
-from aklr.plugins.vllm.custom_ops.silu_and_mul.initializer import SiluAndMulInitializer
-from aklr.plugins.vllm.custom_ops.silu_and_mul.reference import SiluAndMulReference
+from aklr.plugins.vllm.custom_ops.activation.baseline import SiluAndMulBaseline
+from aklr.plugins.vllm.custom_ops.activation.initializer import SiluAndMulInitializer
+from aklr.plugins.vllm.custom_ops.activation.reference import SiluAndMulReference
 
 BF16 = (torch.bfloat16,)
 

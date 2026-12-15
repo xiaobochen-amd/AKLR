@@ -161,6 +161,7 @@ class AklrSiluAndMul(SiluAndMul):
 
 - `@sgl_layer` 声明这个子类换哪个类、为哪个版本的 SGLang 写的。SGLang 的版本不符时不换，日志里写原因。
 - 子类只重写 Operator 接管的方法，其余都是 SGLang 的。可以重写下划线开头的内部方法。
+- 重写哪个方法，由这个算子自己定。原则：SGLang 在 AMD 上默认跑哪个实现，就换哪个，评测的 Baseline 就是它。`SiluAndMul` 默认跑的是 `forward_cuda`，所以重写它。
 - `__init__` 只用来建子类自己的东西（比如 dispatcher），参数原样交给 SGLang 的构造函数。
 - 调 SGLang 原来的方法用 `super()`，不要写 `SiluAndMul.forward_cuda`：换上之后，这个文件里 `SiluAndMul` 这个名字指的也是我们的子类。
 
@@ -170,14 +171,14 @@ plugin 加载时用 SGLang 的 `HookRegistry`（`HookType.REPLACE`）登记。�
 2. 子类只继承目标类，中间不隔别的类。
 3. 子类里定义的每个方法（`__init__` 除外），目标类都有，参数一样。至少有一个。
 4. 子类里和目标类同名的只能是方法。比如不能写 `priority = ...`：它决定 SGLang 的 `forward` 按什么顺序选实现。子类自己新起的名字（比如常量）可以有。
-5. 目标是 SGLang 的 `BaseFusedOp` 时，不能重写 `forward`。这是 SGLang 自己的规定：`forward` 负责按 backend 选实现，重写它会让 SGLang 的 backend 开关失效。要重写的是 `forward` 选中的那个 `forward_<...>`。
-6. 一个目标只能有一个声明。
+5. 一个目标只能有一个声明。
 
 写子类时要知道：
 
-1. 换的只是目标类本身。SGLang 里已经继承了它的类还是 SGLang 的，比如继承 `SiluAndMul` 的 `BeamSiluAndMul`。要接就另外声明。
-2. `BaseFusedOp` 的 `forward` 按 server 的设置选一个 `forward_<...>`。选中的不是子类重写的那个时，跑的是 SGLang 的。比如 `SiluAndMul`：设了 `SGLANG_OPT_USE_AITER_SILU_MUL` 时选 `forward_aiter`，`torch.compile` 时选 `forward_native`。
-3. `layer.py` 不管 SGLang 是什么版本都会被导入。新版本里它导入的 SGLang 模块挪了地方，启动会报错，可以先用 `AKLR_PLUGIN_SGLANG=0` 关掉。
+1. `BaseFusedOp` 的 `forward` 负责按 backend 选实现，SGLang 的源码里写着不要重写它：重写了，SGLang 的 backend 开关就不起作用。框架不拦，要重写它得有理由。
+2. 换的只是目标类本身。SGLang 里已经继承了它的类还是 SGLang 的，比如继承 `SiluAndMul` 的 `BeamSiluAndMul`。要接就另外声明。
+3. `BaseFusedOp` 的 `forward` 按 server 的设置选一个 `forward_<...>`。选中的不是子类重写的那个时，跑的是 SGLang 的。比如 `SiluAndMul`：设了 `SGLANG_OPT_USE_AITER_SILU_MUL` 时选 `forward_aiter`，`torch.compile` 时选 `forward_native`。
+4. `layer.py` 不管 SGLang 是什么版本都会被导入。新版本里它导入的 SGLang 模块挪了地方，启动会报错，可以先用 `AKLR_PLUGIN_SGLANG=0` 关掉。
 
 ### 6.3 `SiluAndMul` 的 Operator
 

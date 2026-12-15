@@ -100,10 +100,10 @@ def silu_operator(tmp_path, monkeypatch):
     """The SiluAndMul operator with no kernel but those the test puts in its directory, which
     AklrSiluAndMul is given in place of the plugin's.
     """
-    from aklr.plugins.vllm.custom_ops.silu_and_mul import custom_op
+    from aklr.plugins.vllm.custom_ops.activation import custom_op
 
     directory = tmp_path.with_name(f"{tmp_path.name}_silu")
-    module = _copied("custom_ops/silu_and_mul", directory, monkeypatch)
+    module = _copied("custom_ops/activation", directory, monkeypatch)
     monkeypatch.setattr(custom_op, "operator", module)
     yield module.SiluAndMul
     del sys.modules[f"{directory.name}.operator"], sys.modules[directory.name]

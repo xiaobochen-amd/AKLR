@@ -11,7 +11,9 @@ from aklr.plugins.vllm.pluggable_layers import vllm_pluggable_layer
 from aklr.plugins.vllm.pluggable_layers.gate_linear import operator
 
 
-@vllm_pluggable_layer(target="GateLinear", version="==0.35.0")
+@vllm_pluggable_layer(
+    target="vllm.model_executor.layers.fused_moe.router.gate_linear.GateLinear", version="==0.35.0"
+)
 class AklrGateLinear(GateLinear):  # type: ignore[misc]  # vLLM's class, not installed where lint runs
     """vLLM's GateLinear with its forward served by AKLR: the kernel picked for a call, else vLLM's own."""
 

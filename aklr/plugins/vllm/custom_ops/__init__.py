@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
-"""vLLM's CustomOps that AKLR serves, such as SiluAndMul. Each has a directory here:
-- operator.py holds the Operator, which knows nothing of vLLM;
-- custom_op.py holds a subclass of vLLM's class whose forward is the Operator's function, declared with
-  vllm_custom_op.
+"""vLLM's CustomOps that AKLR serves, such as SiluAndMul. A file of vLLM's has a directory here, of its
+name, which its classes share: activation/ for vllm/model_executor/layers/activation.py.
+- operator.py holds the Operators, which know nothing of vLLM;
+- custom_op.py holds a subclass of each of vLLM's classes served, declared with vllm_custom_op. It overrides
+  the methods of vLLM's class that its Operator serves, and nothing else of it.
 """
 
 from collections.abc import Callable
@@ -18,8 +19,8 @@ _declared: list[OotClass] = []
 
 
 def vllm_custom_op(*, target: str, version: str) -> Callable[[T], T]:
-    """A class decorator for custom_op.py: declares that the class takes the place of vLLM's class named
-    target, in these versions of vLLM.
+    """A class decorator for custom_op.py: declares that the class takes the place of vLLM's class
+    target, named in full, in these versions of vLLM.
     """
 
     def declare(cls: T) -> T:
@@ -34,7 +35,7 @@ def register() -> None:
     AKLR_PLUGIN_VLLM=0.
 
     A CustomOp's own forward takes any arguments, so a subclass's forward is checked against vLLM's
-    forward_native.
+    forward_native; any other method it overrides against vLLM's of that name.
     """
     if not (env_flag("AKLR_PLUGIN") and env_flag("AKLR_PLUGIN_VLLM")):
         return

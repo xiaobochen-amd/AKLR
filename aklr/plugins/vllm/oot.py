@@ -15,6 +15,7 @@ import inspect
 import pkgutil
 import sys
 from dataclasses import dataclass
+from types import FunctionType
 
 from aklr.core.logger import logger
 from aklr.core.platform.versions import unsatisfied_requirements, version
@@ -24,7 +25,7 @@ from aklr.core.platform.versions import unsatisfied_requirements, version
 class OotClass:
     """A subclass declared to take the place of one of vLLM's classes."""
 
-    target: str  # the __name__ of vLLM's class
+    target: str  # vLLM's class, by its full name: the module that defines it, and its name
     cls: type  # the subclass
     version: str  # the vLLM versions the subclass is written for, as a requires has them: "==0.35.0"
 
@@ -32,12 +33,12 @@ class OotClass:
 def register_declared(package: str, file: str, declared: list[OotClass], base: type, method: str) -> None:
     """Registers with vLLM the subclasses declared in the directories of package, each in its <file>.py.
 
-    base is CustomOp or PluggableLayer. method is the method of vLLM's class whose parameters the
+    base is CustomOp or PluggableLayer. method is the method of vLLM's class whose parameters a
     subclass's forward is to take. A subclass for another vLLM than the one installed is left out.
 
     Raises, and nothing is registered, for: a file that does not import, a subclass that fails _original's
-    check, a target two subclasses name, a target another plugin has registered. Registering again changes
-    nothing.
+    check, a class's name two subclasses are for, a class another plugin has registered. Registering again
+    changes nothing.
     """
     from vllm.model_executor.custom_op import op_registry_oot  # on use: AKLR also loads without vLLM
 
@@ -52,25 +53,28 @@ def register_declared(package: str, file: str, declared: list[OotClass], base: t
             logger.info("%s is not served: it declares no class with vllm %s", name, version("vllm"))
         found += declared_here
 
-    served: dict[str, tuple[type, type]] = {}  # by the target: the subclass, and vLLM's class
+    # by the name of vLLM's class, which vLLM's table goes by: the subclass, and vLLM's class
+    served: dict[str, tuple[type, type]] = {}
     for oot in found:
         unsatisfied = unsatisfied_requirements({"vllm": oot.version})
         if unsatisfied:
             logger.info("%s is not served: %s", _name(oot.cls), "; ".join(unsatisfied))
             continue
-        if oot.target in served:
-            raise ValueError(f"{oot.target} is named by {_name(served[oot.target][0])} and {_name(oot.cls)}")
-        registered = op_registry_oot.get(oot.target)
+        original = _original(oot, base, method)
+        name = original.__name__
+        if name in served:
+            raise ValueError(f"{name} is named by {_name(served[name][0])} and {_name(oot.cls)}")
+        registered = op_registry_oot.get(name)
         if registered not in (None, oot.cls):
             raise ValueError(
-                f"another plugin has a class for {oot.target} too, {_name(registered)}: choose one with"
+                f"another plugin has a class for {name} too, {_name(registered)}: choose one with"
                 " VLLM_PLUGINS, the plugins vLLM loads; AKLR's is aklr"
             )
-        served[oot.target] = (oot.cls, _original(oot, base, method))
-    for target, (cls, original) in served.items():
-        if target not in op_registry_oot:
-            base.register_oot(cls, name=target)  # type: ignore[attr-defined]  # vLLM's base class
-            # register_oot names the subclass by target. vLLM's custom_ops setting ("+silu_and_mul") goes
+        served[name] = (oot.cls, original)
+    for name, (cls, original) in served.items():
+        if name not in op_registry_oot:
+            base.register_oot(cls, name=name)  # type: ignore[attr-defined]  # vLLM's base class
+            # register_oot names the subclass by name. vLLM's custom_ops setting ("+silu_and_mul") goes
             # by the name the original is registered under, so the subclass keeps that one.
             if hasattr(original, "name"):
                 cls.name = original.name  # type: ignore[attr-defined]  # vLLM's name of a class
@@ -80,19 +84,32 @@ def register_declared(package: str, file: str, declared: list[OotClass], base: t
 def _original(oot: OotClass, base: type, method: str) -> type:
     """vLLM's class that the declared subclass takes the place of.
 
-    Raises ValueError unless the subclass inherits a class of vLLM's that is named target and is a base,
-    and its forward takes the parameters of that class's method, by name, kind and default.
+    Raises ValueError unless the subclass inherits a class of vLLM's whose full name is target and that
+    is a base, and each method it defines, but __init__, is a method of that class, with its parameters by
+    name, kind and default; it defines one at the least. Its forward is to take the parameters of that
+    class's method: a CustomOp's own forward takes any.
     """
     for parent in oot.cls.__mro__[1:]:
-        if parent.__name__ == oot.target and parent.__module__.startswith("vllm."):
+        if _name(parent) == oot.target and parent.__module__.startswith("vllm."):
             break
     else:
         raise ValueError(f"{_name(oot.cls)} inherits no class of vLLM's named {oot.target}")
     if not issubclass(parent, base):
         raise ValueError(f"{_name(parent)} is no {base.__name__}")
-    takes, wanted = _parameters(oot.cls, "forward"), _parameters(parent, method)
-    if takes != wanted:
-        raise ValueError(f"{_name(oot.cls)}.forward takes {takes}, {oot.target}.{method} takes {wanted}")
+    defined = [
+        name
+        for name, value in vars(oot.cls).items()
+        if name != "__init__" and isinstance(value, (FunctionType, staticmethod, classmethod))
+    ]
+    if not defined:
+        raise ValueError(f"{_name(oot.cls)} overrides no method of {oot.target}")
+    for name in defined:
+        of = method if name == "forward" else name
+        if not callable(getattr(parent, of, None)):
+            raise ValueError(f"{_name(oot.cls)} defines {name}, which {oot.target} has not")
+        takes, wanted = _parameters(oot.cls, name), _parameters(parent, of)
+        if takes != wanted:
+            raise ValueError(f"{_name(oot.cls)}.{name} takes {takes}, {oot.target}.{of} takes {wanted}")
     return parent
 
 

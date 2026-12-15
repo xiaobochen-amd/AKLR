@@ -14,7 +14,7 @@ from aklr.plugins import vllm as plugin
 pytest.importorskip("vllm")
 
 SERVED = [
-    "aklr.plugins.vllm.custom_ops.silu_and_mul.custom_op.AklrSiluAndMul serves"
+    "aklr.plugins.vllm.custom_ops.activation.custom_op.AklrSiluAndMul serves"
     " vllm.model_executor.layers.activation.SiluAndMul",
     "aklr.plugins.vllm.pluggable_layers.gate_linear.pluggable_layer.AklrGateLinear serves"
     " vllm.model_executor.layers.fused_moe.router.gate_linear.GateLinear",

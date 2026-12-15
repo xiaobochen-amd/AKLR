@@ -19,7 +19,7 @@
 | `NewGELU` | `model_executor/layers/activation.py` | `x` |  | |
 | `QuickGELU` | `model_executor/layers/activation.py` | `x` |  | |
 | `ReLUSquaredActivation` | `model_executor/layers/activation.py` | `x` |  | |
-| `SiluAndMul` | `model_executor/layers/activation.py` | `x` | GLM-5.3、DSV4、DSV4.1、K3、Muse | `custom_ops/silu_and_mul/`，gfx942 有 1 个 kernel |
+| `SiluAndMul` | `model_executor/layers/activation.py` | `x` | GLM-5.3、DSV4、DSV4.1、K3、Muse | `custom_ops/activation/`，gfx942 有 1 个 kernel |
 | `SiluAndMulWithClamp` | `model_executor/layers/activation.py` | `x` | DSV4、DSV4.1 | |
 | `SituAndMul` | `model_executor/layers/activation.py` | `x` | K3 | |
 | `SwigluOAIAndMul` | `model_executor/layers/activation.py` | `x` |  | |

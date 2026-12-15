@@ -22,14 +22,25 @@ HEAD = (
 )
 
 
-def subclass(target: str, parent: str | None = None, version: str = ">=0", forward: str = "self, x") -> str:
-    """The source of a custom_op.py: a subclass of vLLM's parent declared for target, its forward taking
-    these parameters.
+ACTIVATION = "vllm.model_executor.layers.activation"
+
+
+def subclass(
+    target: str,
+    parent: str | None = None,
+    version: str = ">=0",
+    forward: str = "self, x",
+    module: str | None = ACTIVATION,
+    method: str = "forward",
+) -> str:
+    """The source of a custom_op.py: a subclass of vLLM's parent declared for the class target of module,
+    its method taking the parameters forward. Without a module the class is declared by its name alone.
     """
+    full = f"{module}.{target}" if module else target
     return HEAD + (
-        f'@vllm_custom_op(target="{target}", version="{version}")\n'
+        f'@vllm_custom_op(target="{full}", version="{version}")\n'
         f"class Ours({parent or 'activation.' + target}):\n"
-        f"    def forward({forward}):\n"
+        f"    def {method}({forward}):\n"
         f"        return None\n"
     )
 
@@ -73,19 +84,44 @@ def test_a_subclass_is_registered_under_the_name_of_vllms_class(register, vllm_c
     assert logged == [f"{ours.__module__}.Ours serves vllm.model_executor.layers.activation.MulAndSilu"]
 
 
+@pytest.mark.parametrize("method", ["forward", "forward_native", "forward_cuda"])
+def test_which_method_of_vllms_class_a_subclass_overrides_is_its_own_choice(register, vllm_config, method):
+    registered, _ = register({"mul_and_silu": subclass("MulAndSilu", method=method)})
+    assert list(registered) == ["MulAndSilu"]
+
+
 @pytest.mark.parametrize(
     ("source", "error"),
     [
         # forward's parameters are not those of vLLM's forward_native
-        (subclass("MulAndSilu", forward="self, x, scale"), "Ours.forward takes (x, scale), MulAndSilu"),
-        (subclass("MulAndSilu", forward="self, y"), "takes (y), MulAndSilu.forward_native takes (x)"),
+        (
+            subclass("MulAndSilu", forward="self, x, scale"),
+            f"Ours.forward takes (x, scale), {ACTIVATION}.MulAndSilu",
+        ),
+        (
+            subclass("MulAndSilu", forward="self, y"),
+            f"takes (y), {ACTIVATION}.MulAndSilu.forward_native takes (x)",
+        ),
         (subclass("MulAndSilu", forward="self, x=None"), "Ours.forward takes (x=None)"),
         (subclass("MulAndSilu", forward="self, *x"), "Ours.forward takes (*x)"),
+        # another method's parameters are not those of vLLM's of its name
+        (subclass("MulAndSilu", method="forward_cuda", forward="self, x, scale"), "Ours.forward_cuda takes"),
+        # a method vLLM's class has not, and no method
+        (subclass("MulAndSilu", method="forward_gpu"), "Ours defines forward_gpu, which"),
+        (subclass("MulAndSilu", method="__init__", forward="self"), "Ours overrides no method"),
         # no subclass of the class it names
-        (subclass("MulAndSilu", parent="activation.NewGELU"), "inherits no class of vLLM's named MulAndSilu"),
-        (subclass("NoSuchClass", parent="activation.NewGELU"), "no class of vLLM's named NoSuchClass"),
+        (subclass("MulAndSilu", parent="activation.NewGELU"), f"vLLM's named {ACTIVATION}.MulAndSilu"),
+        (subclass("NoSuchClass", parent="activation.NewGELU"), f"vLLM's named {ACTIVATION}.NoSuchClass"),
+        # named by its name alone, or by a module that only imports it
+        (subclass("MulAndSilu", module=None), "inherits no class of vLLM's named MulAndSilu"),
+        (subclass("MulAndSilu", module="vllm.model_executor.layers"), "inherits no class of vLLM's named"),
         # a layer class, which pluggable_layers/ is for
-        (subclass("ReplicatedLinear", parent="ReplicatedLinear"), "ReplicatedLinear is no CustomOp"),
+        (
+            subclass(
+                "ReplicatedLinear", parent="ReplicatedLinear", module="vllm.model_executor.layers.linear"
+            ),
+            "ReplicatedLinear is no CustomOp",
+        ),
         # the class another directory declares too
         (subclass("NewGELU"), ".failing.custom_op.Ours and "),
         # custom_op.py does not import
@@ -120,7 +156,7 @@ def test_a_file_whose_classes_are_each_defined_under_another_vllm_is_left_out(re
         "from aklr.plugins.vllm.custom_ops import vllm_custom_op\n\n"
         'if not unsatisfied_requirements({"vllm": "==0.0.1"}):\n'
         "    from vllm.where_it_was_then import NewGELU\n\n"
-        '    @vllm_custom_op(target="NewGELU", version="==0.0.1")\n'
+        '    @vllm_custom_op(target="vllm.where_it_was_then.NewGELU", version="==0.0.1")\n'
         "    class Ours(NewGELU):\n"
         "        pass\n"
     )
