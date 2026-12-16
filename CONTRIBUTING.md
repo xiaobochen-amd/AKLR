@@ -38,4 +38,4 @@ python3 -m pytest tests            # 框架的测试。修改了 aklr/ 或 tests
 1. PR 的说明按模板填写：为什么改，范围，运行了什么，没有运行什么，风险。
 2. 所有 PR 都需要人 approve 才能合入。
 3. 只改 kernel 的 PR，reviewer 根据评测的结论决定是否批准，不逐行读 kernel 的源码。所以评测的报告要附在 PR 里。
-4. 做算子或 kernel 的 PR 不修改框架。框架的范围见 [AGENTS.md](AGENTS.md) 的规则 2。
+4. 做算子或 kernel 的 PR 不修改框架。框架的范围见 [AGENTS.md](AGENTS.md) 的规则 2。确实需要修改时，在 PR 里讲清楚原因，reviewer 同意才行。

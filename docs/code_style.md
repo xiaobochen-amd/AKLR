@@ -9,7 +9,7 @@
 
 ## 1 范围和检查方法
 
-规范管 `aklr/`、`tests/` 和 `scripts/` 下的 Python 文件。
+规范管 `aklr/`、`tests/`、`scripts/` 和 `.github/scripts/` 下的 Python 文件。
 
 kernel 文件（`impls/` 下的 json）里的源码不在这份规范里。它由评测的 `static_check` 检查。
 
