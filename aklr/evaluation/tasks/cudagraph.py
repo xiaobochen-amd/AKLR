@@ -2,7 +2,6 @@
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
 import copy
-import functools
 from collections.abc import Callable
 from typing import Any
 
@@ -10,7 +9,7 @@ import torch
 
 from aklr.core.kernel import Kernel, TaskResult, build
 from aklr.core.operator import Operator, Workload
-from aklr.evaluation.tasks.base import Task, call, for_each_kernel, input_groups, outputs
+from aklr.evaluation.tasks.base import Task, call, input_groups, outputs
 
 
 class CudagraphTask(Task):
@@ -25,21 +24,9 @@ class CudagraphTask(Task):
 
     name = "cudagraph"
 
-    def run(
-        self,
-        kernels: list[Kernel],
-        operators: dict[str, type[Operator]],
-        devices: list[int],
-        seeds: list[int],
-    ) -> dict[str, list[TaskResult]]:
-        fn = functools.partial(_check, operators=operators, seeds=seeds)
-        return for_each_kernel(self.name, fn, kernels, operators, devices)
-
-
-def _check(kernel: Kernel, operators: dict[str, type[Operator]], seeds: list[int]) -> list[TaskResult]:
-    operator = operators[kernel.id]
-    function = build(kernel)
-    return [_check_workload(operator, function, workload, seeds) for workload in kernel.workloads]
+    def run(self, kernel: Kernel, operator: type[Operator], seeds: list[int]) -> list[TaskResult]:
+        function = build(kernel)
+        return [_check_workload(operator, function, workload, seeds) for workload in kernel.workloads]
 
 
 def _check_workload(

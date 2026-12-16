@@ -9,7 +9,7 @@ import pytest
 import torch
 import torch.distributed as dist
 
-from aklr.evaluation.processes import run_each, run_group
+from tests.evaluation.run_task import run_group
 from tests.fake_op.dist_operator import AllSum
 
 needs_gpus = pytest.mark.skipif(torch.cuda.device_count() < 4, reason="needs 4 GPUs")
@@ -81,9 +81,10 @@ def test_one_rank_raising_fails_them_all_without_waiting_for_the_others():
 
 
 def test_a_process_not_done_in_time_is_killed_and_the_others_go_on():
-    stuck, done = run_each(sleeps_but_for_none, [60, None], [torch.cuda.current_device()], timeout=15)
+    device = torch.cuda.current_device()
+    stuck = run_group(sleeps_but_for_none, 60, [device], timeout=15, group=False)
     assert isinstance(stuck, TimeoutError)
-    assert done is None
+    assert run_group(sleeps_but_for_none, None, [device], group=False) == [None]
 
 
 @needs_gpus

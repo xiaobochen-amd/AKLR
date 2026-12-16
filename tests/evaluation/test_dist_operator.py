@@ -14,11 +14,10 @@ import torch.distributed as dist
 from aklr.core.kernel import Kernel, qualified
 from aklr.core.operator import Operator
 from aklr.core.runtime import select
-from aklr.evaluation.processes import run_group
 from aklr.evaluation.report import write_results
-from aklr.evaluation.runner import evaluate, kernel_files
+from aklr.evaluation.runner import _setup, _teardown, evaluate, evaluate_kernel, kernel_files
 from aklr.evaluation.tasks import TASKS
-from aklr.evaluation.tasks.base import _in_rank
+from tests.evaluation.run_task import run_group
 from tests.fake_op import kernels as fake
 
 needs_gpus = pytest.mark.skipif(torch.cuda.device_count() < 4, reason="needs 4 GPUs")
@@ -64,12 +63,18 @@ def test_each_workload_runs_on_as_many_gpus_as_its_ranks_and_passes_where_every_
     workloads = [workload(dist_operator, 2), workload(dist_operator, 4), workload(dist_operator, 2, m=8)]
     right = Kernel.from_json("000000e1", dist_operator, kernel_file(dist_operator, workloads, RIGHT))
     alone = Kernel.from_json("000000e2", dist_operator, kernel_file(dist_operator, workloads, ALONE))
-    operators = {right.id: dist_operator, alone.id: dist_operator}
-    results = TASKS["correctness"].run([right, alone], operators, [0, 1, 2, 3], seeds=[0])
-    assert [result.passed for result in results[right.id]] == [True, True, True]
-    assert all(result.baseline_passed for result in results[right.id])
-    assert [result.passed for result in results[alone.id]] == [False, False, False]
-    assert "rank 0: " in results[alone.id][1].reason and "rank 3: " in results[alone.id][1].reason
+    correctness = [TASKS["correctness"]]
+    devices = [0, 1, 2, 3]
+    of_right = [
+        result.tasks[0] for result in evaluate_kernel(right, dist_operator, correctness, devices, [0])
+    ]
+    of_alone = [
+        result.tasks[0] for result in evaluate_kernel(alone, dist_operator, correctness, devices, [0])
+    ]
+    assert [result.passed for result in of_right] == [True, True, True]
+    assert all(result.baseline_passed for result in of_right)
+    assert [result.passed for result in of_alone] == [False, False, False]
+    assert "rank 0: " in of_alone[1].reason and "rank 3: " in of_alone[1].reason
 
 
 @needs_gpus
@@ -78,10 +83,9 @@ def test_kernels_of_both_kinds_of_operator_go_through_one_task(operator, dist_op
     several = Kernel.from_json(
         "000000e2", dist_operator, kernel_file(dist_operator, [workload(dist_operator, 2)], RIGHT)
     )
-    operators = {one.id: operator, several.id: dist_operator}
-    results = TASKS["correctness"].run([several, one], operators, [0, 1], seeds=[0])
-    assert [result.passed for result in results[one.id]] == [True]
-    assert [result.passed for result in results[several.id]] == [True]
+    correctness = [TASKS["correctness"]]
+    assert evaluate_kernel(one, operator, correctness, [0], [0])[0].tasks[0].passed
+    assert evaluate_kernel(several, dist_operator, correctness, [0, 1], [0])[0].tasks[0].passed
 
 
 def test_devices_too_few_for_a_kernel_are_refused_before_any_is_tested(dist_operator):
@@ -90,7 +94,7 @@ def test_devices_too_few_for_a_kernel_are_refused_before_any_is_tested(dist_oper
     )
     paths = kernel_files([Path(inspect.getfile(dist_operator)).parent / "impls"], device_arch=None)
     with pytest.raises(ValueError, match="takes 4 devices at once, 1 are given"):
-        evaluate(paths, [TASKS["correctness"]], [torch.cuda.current_device()], seed=0, repeats=1)
+        list(evaluate(paths, [TASKS["correctness"]], [torch.cuda.current_device()], seed=0, repeats=1))
 
 
 @needs_gpus
@@ -110,11 +114,13 @@ def test_a_kernel_goes_through_every_task_and_the_runtime_uses_it_in_a_group_of_
 
 
 def test_a_rank_runs_between_the_setups_and_the_teardowns_of_the_reference_and_the_baseline(dist_operator):
-    def ready(_: None) -> list[bool]:
+    def ready() -> list[bool]:
         return [dist_operator.reference.ready, dist_operator.baseline.ready]
 
-    assert _in_rank(ready, dist_operator, None) == [True, True]
-    assert ready(None) == [False, False]
+    _setup(dist_operator)
+    assert ready() == [True, True]
+    _teardown(dist_operator)
+    assert ready() == [False, False]
 
 
 @needs_gpus

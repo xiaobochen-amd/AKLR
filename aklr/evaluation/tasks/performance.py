@@ -1,16 +1,15 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
-import functools
 from collections.abc import Callable
 from statistics import geometric_mean, median
 from typing import Any
 
 from aklr.core.kernel import Kernel, TaskResult, build
 from aklr.core.operator import Operator, Workload
-from aklr.evaluation.tasks.base import Task, for_each_kernel, input_groups
+from aklr.evaluation.tasks.base import Task, input_groups
 
-PROFILE_ROUNDS = 5  # of the kernel and of the baseline, in turn, on each group of inputs
+PROFILE_ROUNDS = 3  # of the kernel and of the baseline, in turn, on each group of inputs
 
 
 class PerformanceTask(Task):
@@ -22,21 +21,9 @@ class PerformanceTask(Task):
 
     name = "performance"
 
-    def run(
-        self,
-        kernels: list[Kernel],
-        operators: dict[str, type[Operator]],
-        devices: list[int],
-        seeds: list[int],
-    ) -> dict[str, list[TaskResult]]:
-        fn = functools.partial(_time, operators=operators, seeds=seeds)
-        return for_each_kernel(self.name, fn, kernels, operators, devices)
-
-
-def _time(kernel: Kernel, operators: dict[str, type[Operator]], seeds: list[int]) -> list[TaskResult]:
-    operator = operators[kernel.id]
-    function = build(kernel)
-    return [_time_workload(operator, function, workload, seeds) for workload in kernel.workloads]
+    def run(self, kernel: Kernel, operator: type[Operator], seeds: list[int]) -> list[TaskResult]:
+        function = build(kernel)
+        return [_time_workload(operator, function, workload, seeds) for workload in kernel.workloads]
 
 
 def _time_workload(

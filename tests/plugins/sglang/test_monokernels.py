@@ -17,12 +17,12 @@ import torch.distributed as dist
 sglang_spec = pytest.importorskip("sglang.kernels.plugin_kernels.amd.spec")
 
 from aklr.core.operator import Operator  # noqa: E402 - after the skip
-from aklr.evaluation.processes import run_group  # noqa: E402 - after the skip
 from aklr.plugins.sglang import monokernels  # noqa: E402 - after the skip
 from aklr.plugins.sglang.monokernels import choose  # noqa: E402 - after the skip
 from aklr.plugins.sglang.monokernels.glm53 import draft as glm53_draft  # noqa: E402 - after the skip
 from aklr.plugins.sglang.monokernels.glm53 import spec as glm53  # noqa: E402 - after the skip
 from aklr.plugins.sglang.monokernels.glm53.spec import SPEC, MonoRunner  # noqa: E402 - after the skip
+from tests.evaluation.run_task import run_group  # noqa: E402 - after the skip
 from tests.fake_op import kernels as fake  # noqa: E402 - after the skip
 
 needs_gpus = pytest.mark.skipif(torch.cuda.device_count() < 2, reason="needs 2 GPUs")

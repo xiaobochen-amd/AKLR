@@ -49,8 +49,7 @@ def test_static_check_fails_a_hip_kernel_that_registers_ops_otherwise_than_once_
         Kernel.from_json(kernel_id, operator, hip_kernel_file([workload(4)], source))
         for kernel_id, source in zip(ids, [HIP_SOURCE, *HIP_REJECTED.values()], strict=True)
     ]
-    results = TASKS["static_check"].run(kernels, dict.fromkeys(ids, operator), devices=[], seeds=[0])
-    right, *rejected = [results[kernel_id][0] for kernel_id in ids]
+    right, *rejected = [TASKS["static_check"].run(kernel, operator, seeds=[0])[0] for kernel in kernels]
     assert right.passed
     for result, said in zip(rejected, HIP_REJECTED, strict=True):
         assert not result.passed

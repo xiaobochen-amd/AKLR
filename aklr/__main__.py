@@ -20,7 +20,7 @@ def main() -> None:
     command = commands.add_parser("evaluate", help="put kernels through tasks, write their results")
     command.add_argument(
         "--tasks",
-        default="static_check,correctness,cudagraph,torch_compile,performance",
+        default=",".join(TASKS),
         help="comma separated, run in order",
     )
     command.add_argument(

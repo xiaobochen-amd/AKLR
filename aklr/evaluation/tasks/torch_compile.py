@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
-import functools
 from collections.abc import Callable
 from typing import Any
 
@@ -10,7 +9,12 @@ import torch
 from aklr.core.kernel import Kernel, TaskResult, build
 from aklr.core.operator import Operator, Workload
 from aklr.core.runtime import torch_custom_op
-from aklr.evaluation.tasks.base import Task, call, for_each_kernel, input_groups
+from aklr.evaluation.tasks.base import Task, call, input_groups
+
+NOT_CHECKED = (
+    "not checked: the runtime makes no custom op of this operator, so compiled code runs the engine's own"
+    " function"
+)
 
 
 class TorchCompileTask(Task):
@@ -25,27 +29,16 @@ class TorchCompileTask(Task):
 
     name = "torch_compile"
 
-    def run(
-        self,
-        kernels: list[Kernel],
-        operators: dict[str, type[Operator]],
-        devices: list[int],
-        seeds: list[int],
-    ) -> dict[str, list[TaskResult]]:
-        fn = functools.partial(_check, operators=operators, seeds=seeds)
-        return for_each_kernel(self.name, fn, kernels, operators, devices)
-
-
-def _check(kernel: Kernel, operators: dict[str, type[Operator]], seeds: list[int]) -> list[TaskResult]:
-    operator = operators[kernel.id]
-    function = build(kernel)
-    try:
-        op = torch_custom_op(operator, function, f"{operator.name}_{kernel.id}")
-    except NotImplementedError:  # an operator the runtime refuses to make one of
-        op = None
-    if op is None:
-        return [TaskResult(task=TorchCompileTask.name, passed=True, metrics={})] * len(kernel.workloads)
-    return [_check_workload(operator, op, workload, seeds) for workload in kernel.workloads]
+    def run(self, kernel: Kernel, operator: type[Operator], seeds: list[int]) -> list[TaskResult]:
+        function = build(kernel)
+        try:
+            op = torch_custom_op(operator, function, f"{operator.name}_{kernel.id}")
+        except NotImplementedError:  # an operator the runtime refuses to make one of
+            op = None
+        if op is None:
+            passed = TaskResult(task=self.name, passed=True, metrics={}, reason=NOT_CHECKED)
+            return [passed] * len(kernel.workloads)
+        return [_check_workload(operator, op, workload, seeds) for workload in kernel.workloads]
 
 
 def _check_workload(

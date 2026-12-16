@@ -18,13 +18,15 @@ PROCESS_WIDE = (  # each a prefix of what is called
     *("torch.save", "torch.load"),
 )
 PROCESS_WIDE_BUILTINS = ("open", "print", "input", "breakpoint", "exit", "quit")
-# a hip kernel's: what is not code, each macro that registers ops, and the two uses of them a kernel may make
-COMMENT_OR_LITERAL = re.compile(r"//[^\n]*|/\*.*?\*/|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'", re.DOTALL)
-REGISTERING = re.compile(r"\bTORCH_LIBRARY\w*")
-EXPAND = re.compile(
+# in a hip kernel's sources: what is not code, a macro that registers ops, and the two uses a kernel may make
+HIP_COMMENT_OR_LITERAL = re.compile(
+    r"//[^\n]*|/\*.*?\*/|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'", re.DOTALL
+)
+HIP_REGISTERING = re.compile(r"\bTORCH_LIBRARY\w*")
+HIP_EXPAND = re.compile(
     r"#\s*define\s+TORCH_LIBRARY_EXPAND\s*\(\s*(\w+)\s*,\s*(\w+)\s*\)\s*TORCH_LIBRARY\s*\(\s*\1\s*,\s*\2\s*\)"
 )
-REGISTRATION = re.compile(r"\bTORCH_LIBRARY_EXPAND\s*\(\s*TORCH_EXTENSION_NAME\s*,\s*\w+\s*\)")
+HIP_REGISTRATION = re.compile(r"\bTORCH_LIBRARY_EXPAND\s*\(\s*TORCH_EXTENSION_NAME\s*,\s*\w+\s*\)")
 
 
 class StaticCheckTask(Task):
@@ -39,19 +41,10 @@ class StaticCheckTask(Task):
     name = "static_check"
     needs_gpu = False
 
-    def run(
-        self,
-        kernels: list[Kernel],
-        operators: dict[str, type[Operator]],
-        devices: list[int],
-        seeds: list[int],
-    ) -> dict[str, list[TaskResult]]:
-        results = {}
-        for kernel in kernels:
-            found = _rejections(kernel, operators[kernel.id])
-            result = TaskResult(task=self.name, passed=not found, metrics={}, reason="; ".join(found) or None)
-            results[kernel.id] = [result] * len(kernel.workloads)
-        return results
+    def run(self, kernel: Kernel, operator: type[Operator], seeds: list[int]) -> list[TaskResult]:
+        found = _rejections(kernel, operator)
+        result = TaskResult(task=self.name, passed=not found, metrics={}, reason="; ".join(found) or None)
+        return [result] * len(kernel.workloads)
 
 
 def _rejections(kernel: Kernel, operator: type[Operator]) -> list[str]:
@@ -92,10 +85,10 @@ def _entry(tree: ast.Module, name: str, operator: type[Operator]) -> Iterator[tu
 
 def _registrations(source: str, is_entry: bool) -> Iterator[tuple[int, str]]:
     registered = "TORCH_LIBRARY_EXPAND(TORCH_EXTENSION_NAME, m)"
-    code = COMMENT_OR_LITERAL.sub(lambda found: re.sub(r"[^\n]", " ", found[0]), source)  # lines kept
-    registrations = [found.span() for found in REGISTRATION.finditer(code)] if is_entry else []
-    allowed = registrations + [found.span() for found in EXPAND.finditer(code)]
-    for found in REGISTERING.finditer(code):
+    code = HIP_COMMENT_OR_LITERAL.sub(lambda found: re.sub(r"[^\n]", " ", found[0]), source)  # lines kept
+    registrations = [found.span() for found in HIP_REGISTRATION.finditer(code)] if is_entry else []
+    allowed = registrations + [found.span() for found in HIP_EXPAND.finditer(code)]
+    for found in HIP_REGISTERING.finditer(code):
         if not any(start <= found.start() < end for start, end in allowed):
             line = code.count("\n", 0, found.start()) + 1
             yield line, f"{found[0]} other than as {registered} in the entry's file"

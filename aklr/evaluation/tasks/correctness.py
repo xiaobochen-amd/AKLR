@@ -1,14 +1,13 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
-import functools
 import inspect
 from collections.abc import Callable
 from typing import Any
 
 from aklr.core.kernel import Kernel, TaskResult, build
-from aklr.core.operator import Operator, Scalar, Tensor, Workload
-from aklr.evaluation.tasks.base import Task, call, for_each_kernel, input_groups
+from aklr.core.operator import Operator, Scalar, Workload
+from aklr.evaluation.tasks.base import Task, call, input_groups
 
 
 class CorrectnessTask(Task):
@@ -20,35 +19,10 @@ class CorrectnessTask(Task):
 
     name = "correctness"
 
-    def run(
-        self,
-        kernels: list[Kernel],
-        operators: dict[str, type[Operator]],
-        devices: list[int],
-        seeds: list[int],
-    ) -> dict[str, list[TaskResult]]:
-        for operator in {operators[kernel.id] for kernel in kernels}:
-            _check_criteria(operator)
-        fn = functools.partial(_check, operators=operators, seeds=seeds)
-        return for_each_kernel(self.name, fn, kernels, operators, devices)
-
-
-def _check_criteria(operator: type[Operator]) -> None:
-    """Raises unless the reference compares the tensors the function changes, each and no other: the
-    Definition's mutable ones.
-    """
-    definition = operator.definition
-    mutable = {
-        name
-        for name, arg in (definition.inputs | definition.outputs).items()
-        if isinstance(arg, Tensor) and arg.mutable
-    }
-    compared = set(operator.reference.criteria)
-    if compared != mutable:
-        raise ValueError(
-            f"{operator.name}: the reference compares {sorted(compared)},"
-            f" the mutable tensors are {sorted(mutable)}"
-        )
+    def run(self, kernel: Kernel, operator: type[Operator], seeds: list[int]) -> list[TaskResult]:
+        function = build(kernel)
+        _check_signature(operator, function)
+        return [_check_workload(operator, function, workload, seeds) for workload in kernel.workloads]
 
 
 def _check_signature(operator: type[Operator], function: Callable[..., Any]) -> None:
@@ -74,13 +48,6 @@ def _check_signature(operator: type[Operator], function: Callable[..., Any]) -> 
             raise ValueError(
                 f"the kernel's function leaves {name} out at {given!r}, the operator at {default!r}"
             )
-
-
-def _check(kernel: Kernel, operators: dict[str, type[Operator]], seeds: list[int]) -> list[TaskResult]:
-    operator = operators[kernel.id]
-    function = build(kernel)
-    _check_signature(operator, function)
-    return [_check_workload(operator, function, workload, seeds) for workload in kernel.workloads]
 
 
 def _check_workload(

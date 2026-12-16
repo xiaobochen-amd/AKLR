@@ -27,7 +27,7 @@ def test_kernels_go_through_the_tasks_and_the_runtime_uses_the_one_that_qualifie
     write(operator, "000000b3", kernel_file([workload(ROWS)]) | {"arch": "gfx000"}, results=None)
 
     paths = kernel_files([directory / "impls"], device_arch=None)  # the three, in their archs' directories
-    evaluated = evaluate(paths, list(TASKS.values()), [torch.cuda.current_device()], seed=0, repeats=1)
+    evaluated = list(evaluate(paths, list(TASKS.values()), [torch.cuda.current_device()], seed=0, repeats=1))
     right, wrong = evaluated  # the kernel for another arch is left out
     assert [task.task for task in right.results[0].tasks] == list(TASKS)  # every task, in their order
     assert qualified(right.results[0])
@@ -74,7 +74,7 @@ def test_a_kernel_file_outside_an_operators_directory_is_refused(tmp_path):
     path.parent.mkdir(parents=True)
     path.write_text(json.dumps(kernel))
     with pytest.raises(ValueError, match=r"operator\.py"):
-        evaluate([path], list(TASKS.values()), [torch.cuda.current_device()], seed=0, repeats=1)
+        list(evaluate([path], list(TASKS.values()), [torch.cuda.current_device()], seed=0, repeats=1))
 
 
 def test_a_kernel_file_in_another_archs_directory_is_refused(operator):
@@ -83,4 +83,4 @@ def test_a_kernel_file_in_another_archs_directory_is_refused(operator):
     path = Path(inspect.getfile(operator)).parent / "impls" / kernel["arch"] / "000000b1.json"
     path.write_text(json.dumps(kernel | {"arch": "gfx000"}))
     with pytest.raises(ValueError, match="gfx000"):
-        evaluate([path], [TASKS["static_check"]], devices=[], seed=0, repeats=1)
+        list(evaluate([path], [TASKS["static_check"]], devices=[], seed=0, repeats=1))

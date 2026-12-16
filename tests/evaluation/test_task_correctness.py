@@ -4,6 +4,7 @@
 import torch
 
 from aklr.core.kernel import Kernel
+from aklr.evaluation.runner import evaluate_kernel
 from aklr.evaluation.tasks import TASKS
 from tests.evaluation.run_task import run_task
 from tests.fake_op.kernels import HEAD, SOURCE, kernel_file, workload
@@ -37,5 +38,5 @@ def test_correctness_fails_a_kernel_whose_function_as_built_takes_other_than_the
 def test_a_kernel_that_raises_on_one_workload_fails_that_one(operator):
     source = HEAD + "    assert a.shape[0] != 8\n    return a + b\n"
     kernel = Kernel.from_json("000000c0", operator, kernel_file([workload(4), workload(8)], source))
-    results = TASKS["correctness"].run([kernel], {kernel.id: operator}, [torch.cuda.current_device()], [0])
-    assert [result.passed for result in results[kernel.id]] == [True, False]
+    results = evaluate_kernel(kernel, operator, [TASKS["correctness"]], [torch.cuda.current_device()], [0])
+    assert [result.tasks[0].passed for result in results] == [True, False]

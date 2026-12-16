@@ -15,7 +15,8 @@ REQUIRED_TASKS = ("static_check", "correctness", "cudagraph", "torch_compile")
 class TaskResult:
     """One task's result on a workload: whether the kernel passed, None for a task that only measures;
     whether the baseline did, for a task that checks it too; what it measured, a value per metric, which
-    the task makes of its groups of inputs as suits it; and what went wrong, the kernel's or the baseline's.
+    the task makes of its groups of inputs as suits it; and what went wrong, the kernel's or the baseline's,
+    or why the task checked nothing.
     """
 
     task: str
