@@ -1,44 +1,71 @@
 # AKLR 的 plugins
 
-把 AKLR 的 kernel 接进 aiter、SGLang 和 vLLM，不改它们的代码。
+plugins 把 AKLR 的 kernel 接入 aiter、SGLang 和 vLLM，不修改它们的代码。下文把这三者统称为引擎。
 
-## 1 目录
+算子和 kernel 是什么、文件怎么写，见 [../core/README.md](../core/README.md)。这份文档只讲怎么把算子接到引擎上。
 
-| 目录 | 接管什么 | 约束 | 状态 |
+接管是指用 AKLR 的 kernel 代替引擎自己的实现。接管的方式有 8 种，每种方式一个目录，下文称为模块。
+
+## 1 模块
+
+| 模块 | 接管什么 | 约束 | 文档 |
 |---|---|---|---|
-| `aiter/` | aiter 的一个函数 | 有 | 已有 |
-| `sglang/kernels/` | SGLang 的一个 kernel 函数 | 有 | 已有 |
-| `sglang/monokernels/` | 一个模型的整步推理 | 有 | 已有 |
-| `sglang/layers/` | 各模型共用的一个层的类 | 有 | 已有 |
-| `sglang/models/` | 一个模型的模型类 | 边界有（按架构名换模型类），里面的规则还没定 | 已有：GLM-5.3。模型类、解码层、MoE 是我们的类；MoE（FP8）在 MI300X 上 1 到 16 行走我们的 kernel |
-| `vllm/custom_ops/` | vLLM 的一个算子类 | 有 | 已有 |
-| `vllm/pluggable_layers/` | vLLM 的一个层的类 | 有 | 已有 |
-| `vllm/models/` | 一个模型自己的一切 | 边界有，里面归模型自己 | 已有：GLM-5.3。MoE 是我们的块；整步接管（`--monokernel`）接 1 到 16 行的 decode 步，embedding 和解码层是我们的 kernel |
+| `aiter/` | aiter 的一个函数 | 有 | [aiter/README.md](aiter/README.md) |
+| `sglang/kernels/` | SGLang 的一个 kernel 函数 | 有 | [sglang/kernels/README.md](sglang/kernels/README.md) |
+| `sglang/layers/` | SGLang 里各模型共用的一个层的类 | 有 | [sglang/layers/README.md](sglang/layers/README.md) |
+| `sglang/models/` | SGLang 里一种模型架构的模型类 | 只约束边界 | [sglang/models/README.md](sglang/models/README.md) |
+| `sglang/monokernels/` | SGLang 里一个模型的整步推理 | 有 | [sglang/monokernels/README.md](sglang/monokernels/README.md) |
+| `vllm/custom_ops/` | vLLM 的一个算子类 | 有 | [vllm/custom_ops/README.md](vllm/custom_ops/README.md) |
+| `vllm/pluggable_layers/` | vLLM 的一个层的类 | 有 | [vllm/pluggable_layers/README.md](vllm/pluggable_layers/README.md) |
+| `vllm/models/` | vLLM 里一种模型架构的模型 | 只约束边界 | [vllm/models/README.md](vllm/models/README.md) |
 
-用法和规则见 [aiter/README.md](aiter/README.md)、[sglang/README.md](sglang/README.md)、[vllm/README.md](vllm/README.md)。
+“约束”一列的意思：
 
-能接什么、接了什么，见 [aiter/PLUGIN_LIST.md](aiter/PLUGIN_LIST.md)、[sglang/PLUGIN_LIST.md](sglang/PLUGIN_LIST.md)、[vllm/PLUGIN_LIST.md](vllm/PLUGIN_LIST.md)。
+- 有：接管的形式是固定的，规则写明了，由框架检查。
+- 只约束边界：框架只规定一个模型怎样接入引擎，以及它不能影响别的模块。模型的目录里怎么组织，由它自己决定。
 
-## 2 各模块共用的写法
+模型架构是指 HF 配置里的 architecture，例如 `GlmMoeDsaForCausalLM`。
 
-每个模块目录的 `__init__.py` 只放三样，名字的起法也一样：
+每个模块的规则写在它自己的 README 里，结构相同：接管什么、怎么新增、规则、工作方式。aiter 只有一个模块，它的 README 同时讲怎么使用。
 
-| 是什么 | 名字 | 例子 |
+SGLang 和 vLLM 各有一份总的 README，讲怎么使用、有哪些开关，以及这个引擎下几个模块共同的原则：[sglang/README.md](sglang/README.md)、[vllm/README.md](vllm/README.md)。
+
+现在能接管什么、已经接管了什么，见 [aiter/PLUGIN_LIST.md](aiter/PLUGIN_LIST.md)、[sglang/PLUGIN_LIST.md](sglang/PLUGIN_LIST.md)、[vllm/PLUGIN_LIST.md](vllm/PLUGIN_LIST.md)。
+
+## 2 怎么加载
+
+安装 AKLR 之后，引擎通过入口点找到它：
+
+| 引擎 | 入口点 | 指向 |
 |---|---|---|
-| 一条声明的记录 | 引擎加东西 | `AiterOp`、`SglKernel`、`SglLayer`、`SglModel`、`SglMonokernel`、`VllmCustomOp`、`VllmPluggableLayer`、`VllmModel` |
-| 声明用的装饰器 | 记录的名字，小写 | `@aiter_op`、`@sgl_kernel`、`@sgl_layer`、`@vllm_custom_op` |
-| 收集和登记 | `declared()`、`register()` | aiter 的登记叫 `enable_aiter_provider` |
+| SGLang | `sglang.srt.plugins` | `aklr.plugins.sglang:register` |
+| vLLM | `vllm.general_plugins` | `aklr.plugins.vllm:register` |
+| aiter | `aiter.plugins` | `aklr.plugins.aiter.provider:Provider` |
 
-- 各模块一样的那部分只写一份，在 `declare.py`：收集各目录里的声明，看版本对不对得上，写日志，检查子类重写的方法。
-- 每个模块自己的：怎么检查，怎么向引擎登记。
-- 日志只有两种：`<谁> serves <接管了什么>`，`<谁> is not served: <原因>`。我们的类写成 `模块:类名`。
-- 子类直接继承引擎的类，中间不隔别的类。
-- 例外：`sglang/monokernels` 的声明是一次函数调用，不是装饰器。它声明的是一个对象，SGLang 用到时才导入，没有类可以写在上面。
+- SGLang 和 vLLM 启动时，在每个进程里调用 `register`。`register` 先启用 aiter 的 plugin，再依次登记这个引擎下的各个模块。
+- aiter 找到 AKLR 之后不会自动启用它，要由进程里的代码来启用。SGLang 和 vLLM 的 `register` 做的就是这件事。不经过这两个引擎、直接使用 aiter 时，要自己启用，见 [aiter/README.md](aiter/README.md)。
+- 开关是几个环境变量，见仓库根目录的 README 和各个 plugin 的 README。
 
-## 3 原则
+## 3 各模块共用的写法
 
-- **有约束的**：接管的形式固定，规则写清楚，由框架检查。
-- **没约束的**：现在还做不到固定的形式，先放进来。要求只有两条：不影响框架，不影响其他模块。
-- 约束一点一点加，不求一次做完。现在没约束的模块，以后也要约束好。
-- **属于一个模块的，归这个模块自己。** 不为了少写代码去共用。它里面怎么组织是它自己的事，乱也只乱它自己。框架只管 core 和模块之间的边界。
-- **闭环的单位是算子的目录。** 一个目录加上 core，就是写和改这个算子要看的全部。同一个目录里的几个 Operator 可以共用目录内的私有代码；跨目录不共用，哪怕重复。
+每个模块的 `__init__.py` 里是同样的三样东西，命名的方式也相同：
+
+| 是什么 | 怎么命名 | 例子 |
+|---|---|---|
+| 记录：一条声明的内容 | 引擎的前缀，加上被接管的东西 | `AiterOp`、`SglKernel`、`SglLayer`、`SglModel`、`SglMonokernel`、`VllmCustomOp`、`VllmPluggableLayer`、`VllmModel` |
+| 装饰器：写在算子或类的上面，声明它接管什么 | 记录的名字，改成小写加下划线 | `@aiter_op`、`@sgl_kernel`、`@sgl_layer`、`@vllm_custom_op` |
+| 收集和登记的函数 | `declared()` 收集这个模块下所有的声明，`register()` 向引擎登记 | aiter 的登记函数叫 `enable_aiter_provider` |
+
+- 各模块相同的部分只写一份，在 `declare.py` 里：收集各个目录里的声明，检查声明的版本与安装的引擎是否相符，写日志，检查子类重写的方法。
+- 每个模块自己的部分：它特有的检查，以及怎么向引擎登记。
+- 声明和登记时的日志只有两种格式：`<谁> serves <接管了什么>` 和 `<谁> is not served: <原因>`。AKLR 的类写成 `Python 模块:类名`。
+- 在 `sglang/layers/`、`vllm/custom_ops/`、`vllm/pluggable_layers/` 里，AKLR 的子类直接继承引擎的那个类，中间不隔别的类。
+- 例外：`sglang/monokernels/` 的声明是一次函数调用 `sgl_monokernel(...)`，不是装饰器。它声明的是一个对象，SGLang 用到时才导入，没有类可以让装饰器写在上面。
+
+## 4 原则
+
+1. 能固定形式的接管方式，就固定下来：规则写明，由框架检查。
+2. 暂时固定不了形式的，可以先放进来，但必须做到两点：不影响框架，不影响其他模块。以后再逐步补上约束。
+3. 属于一个模块的代码，放在这个模块里，不为了少写代码而和别的模块共用。模块内部怎么组织，由它自己决定。框架只管 core，以及模块之间的边界。
+4. 写或修改一个算子，只需要看它自己的目录和 core。同一个目录里的几个算子可以共用这个目录里的代码。不同目录之间不共用代码，即使有重复。模型目录也是这样：它里面的块可以共用这个模型目录里的代码，不同的模型目录之间不共用。
+5. 不能自行新建模块。一个模块是一种接管方式，新建模块等于让 plugin 支持一种新的功能。例如在 `sglang/` 下新建一个 `lora/` 目录，是不允许的。需要新的模块时，先提 RFC，与 code owner 讨论，约定好这种接管方式的规则，然后才能新建。在已有的模块下新增算子或模型的目录，不受这一条限制。

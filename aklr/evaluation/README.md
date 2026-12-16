@@ -1,83 +1,132 @@
 # AKLR 的 Evaluation
 
-测 kernel 对不对、比 baseline 快多少。读入 Operator 和 kernel 文件，写出结果文件和报告。core 不 import 它。
+Evaluation 用来评测 kernel：计算结果是否正确，比引擎自己的实现快多少。引擎是指 aiter、SGLang 和 vLLM。它读入 kernel 文件和对应的算子，输出每个 kernel 的报告和结果文件。
+
+评测由若干个 task 组成，每个 task 是一项检查，例如检查正确性、测量速度。Evaluation 只负责运行 task，如实给出每个 task 的结果。一个 kernel 能不能被运行时使用，由 core 根据这些结果判断，规则在 `aklr/core/kernel/result.py` 的 `qualified`。
+
+| 文件或目录 | 内容 |
+|---|---|
+| `runner.py` | 评测的流程：评测哪些 kernel，按什么顺序，每个 kernel 依次经过各个 task |
+| `processes.py` | 管理评测用的进程：每张 GPU 一个进程，多卡算子用一组进程，以及进程超时的处理 |
+| `tasks/` | 各个 task |
+| `report.py` | 生成报告，写出结果文件 |
+
+文中用到的几个名词：
+
+- Reference：算子的参考实现，给出正确的结果。
+- Baseline：引擎自己的实现，测速时用来对比。
+- workload：kernel 声明自己支持的一类输入，包括各个维度的大小或范围、数据类型。
 
 ## 1 使用
 
+评测一个 kernel，需要 GPU：
+
 ```bash
-python -m aklr evaluate \
-    --tasks static_check,correctness,cudagraph,torch_compile,performance \
-    --kernels <kernel 文件或目录> \
-    --devices 4,5,6,7 \
-    --seed 0 \
+python3 -m aklr evaluate \
+    --kernels aklr/plugins/aiter/gemm/impls/gfx942/32f29bb3.json \
     --repeats 3 \
-    --out <目录>
+    --out /tmp/aklr_eval
 ```
 
-| 参数 | 含义 | 默认 |
-|---|---|---|
-| `--tasks` | 跑哪些 task，按写的顺序跑 | 全部 |
-| `--kernels` | kernel 文件，或目录（测目录下每一层的 `*.json`） | `aklr/plugins` 下所有 Operator 给本机架构的 kernel |
-| `--devices` | 用哪几张卡 | 全部 |
-| `--seed` | 种子 | 0 |
-| `--repeats` | 用几个种子。每个种子给每条 workload 造一组输入；有范围的 workload，trace 上每个点各造一组 | 1（CI 用 3） |
-| `--out` | 结果文件和报告写到哪个目录 | 必填 |
+kernel 评测完，打印它的报告，每条 workload 一行：
 
-kernel 文件必须放在 Operator 目录的 `impls/<架构>/` 下，目录名里的架构要和文件里写的一致。Operator 从 Operator 目录的 `operator.py` 里找。
+```
+kernel 32f29bb3 on gfx942 (MI300X), seed 0, repeats 3
+m=1  n=6144  k=2048  n_blocks=48  k_blocks=16  static_check pass  correctness pass  cudagraph pass  torch_compile pass  performance measured  1.52x  qualified
+m=2  n=6144  k=2048  n_blocks=48  k_blocks=16  static_check pass  correctness pass  cudagraph pass  torch_compile pass  performance measured  1.51x  qualified
+...
+```
+
+只检查 kernel 的源码，不需要 GPU：
+
+```bash
+python3 -m aklr evaluate --tasks static_check \
+    --kernels aklr/plugins/aiter/gemm/impls/gfx942/32f29bb3.json \
+    --out /tmp/aklr_eval
+```
+
+参数：
+
+| 参数 | 含义 | 默认值 |
+|---|---|---|
+| `--kernels` | 要评测的 kernel 文件或目录，可以给多个。给目录时，评测它下面所有的 `impls/<架构>/*.json` | `aklr/plugins` 下所有适用于本机 GPU 架构的 kernel。只运行 `static_check` 时是所有架构的 kernel |
+| `--tasks` | 要运行的 task，用逗号分隔，按给出的顺序运行 | 全部 5 个 |
+| `--devices` | 使用哪几张 GPU，例如 `4,5,6,7` | 全部 |
+| `--seed` | 随机种子 | `0` |
+| `--repeats` | 使用几个种子。每个种子为每条 workload 生成至少一组输入 | `1` |
+| `--out` | 报告和结果文件写入的目录 | 必填 |
+
+kernel 文件必须放在算子目录的 `impls/<架构>/` 下，目录名里的架构要与文件里写的一致。算子目录是 `operator.py` 所在的目录。
 
 ## 2 Task
 
-### 2.1 已实现
+一个 kernel 依次经过 5 个 task：`static_check`、`correctness`、`cudagraph`、`torch_compile`、`performance`。
 
-| task | 测什么 | 必须通过 |
-|---|---|---|
-| static_check | 不运行 kernel，只看源码，不用 GPU。见 2.2 | 是 |
-| correctness | kernel 的结果和 Reference 一致；入口函数里可以不传的参数，默认值和 Operator 的一样。baseline 也和 Reference 比，对不上会在报告里标出来；这时 kernel 不用比它快也算合格，见第 5 节 | 是 |
-| cudagraph | 录一次 CUDA graph，换一组输入重放，每次结果都对 | 是 |
-| torch_compile | 能被 torch.compile 编译，编译后结果也对 | 是 |
-| performance | 比 baseline 快多少。只测不判 | 否 |
+前 4 个给出通过或不通过，`performance` 只给出耗时。只有 `static_check` 不需要 GPU。
 
-### 2.2 static_check 的规则
+每个 task 检查什么，以及计划中的 task，见 [TASK_LIST.md](TASK_LIST.md)。
 
-1. 源码能解析。
-2. 入口是一个函数，参数的名字和顺序与 Operator 的输入一致。
-3. 不 import AKLR 和引擎（aiter、sglang、vllm）。
-4. 不影响整个进程：不用 `global` 和 `nonlocal`，不改 torch 的进程级设置和随机种子，不读写文件，不打印，不退出。
+## 3 评测的过程
 
-### 2.3 未实现
-
-| task | 测什么 |
-|---|---|
-| deterministic | 同样的输入跑两次，结果一样 |
-| memory_safety | 只写该写的输出：不越界，不改不该改的输入 |
-| kernel 质量 | 怎么评估还没定 |
-
-## 3 运行过程
-
-1. 开跑前筛选 kernel。不是本机架构的，或者 kernel 和它的 Operator 写的 `requires` 本机不满足的，不测，并打印原因。一个都不剩就报错退出。多卡 Operator 的 kernel 需要的卡比 `--devices` 给的多，直接报错退出，什么都不测。只跑 static_check 时不筛选：所有架构的 kernel 都测，没有 GPU 也能跑。
-2. task 按 `--tasks` 的顺序跑。一个 task 测完所有 kernel，下一个才开始。
-3. 用 GPU 的 task 把单卡 Operator 的 kernel 分到各张卡上并行，每个 kernel 一个新进程。进程报错、退出，或 1 小时没跑完，这个 kernel 记为没通过。
-4. 多卡 Operator（`DistOperator`）的 kernel 排在单卡的后面，一个一个跑：
-   - 每条 workload 写了 `ranks`（几张卡一起算），就在 `--devices` 的前 `ranks` 张卡上各起一个进程，一起跑。
-   - 这些进程由框架组成一个 torch.distributed 的进程组，一直用到进程结束。
-   - 每个进程先调 Operator 的 Reference 和 Baseline 的 `setup()`，跑完调 `teardown()`。它们只搭自己另外要的东西，比如 Baseline 搭引擎的通信环境。
-   - 测速时各卡先同步，再一起开始。
-   - 每张卡都通过才算通过，耗时取最慢的那张卡。任何一个进程报错、退出，或 5 分钟没跑完，这些 workload 记为没通过。
-5. 一个 kernel 在某个 task 上有任何一条 workload 没通过，后面的 task 不再测它。
+1. 读入全部 kernel 文件。有 kernel 文件写得不对，或者有两个 kernel 的编号相同，直接报错退出，不评测任何 kernel。在一次评测里编号不能重复，即使这两个 kernel 属于不同的算子或不同的 GPU 架构。
+2. 跳过本机无法评测的 kernel，并打印原因。有两种情况：kernel 的架构与本机 GPU 不同；kernel 或算子声明的 `requires` 本机不满足。所有 kernel 都被跳过时，报错退出。只运行 `static_check` 时不跳过任何 kernel。
+3. 检查剩下的 kernel。下面任何一项有问题，直接报错退出，不评测任何 kernel：
+   - 算子的 Reference 比较的张量，与算子定义里会被写入的张量不一致。会被写入的张量是指所有输出，以及被原地修改的输入。
+   - kernel 的 workload 引用的 trace 文件不存在。
+   - 多卡算子的 kernel 需要的 GPU 数量超过 `--devices` 给出的数量。
+4. 单卡算子的 kernel 并行评测，每张 GPU 同时评测一个 kernel。
+5. 多卡算子（`DistOperator`）的 kernel 排在单卡之后，一次评测一个：
+   - 一条 workload 的 `ranks` 是它需要的 GPU 数量。评测在 `--devices` 的前 `ranks` 张 GPU 上各启动一个进程，这些进程组成一个 torch.distributed 进程组，其中每个进程称为一个 rank。
+   - 每个进程开始时调用 Reference 和 Baseline 的 `setup()`，全部 task 通过后调用 `teardown()`。
+   - 所有 rank 都通过，这条 workload 才算通过。耗时取最慢的 rank。
+6. 每个 kernel 按顺序经过各个 task。`static_check` 在主进程里运行，其余 task 在一个新的进程里运行，每个 kernel 一个进程。
+7. 一个 kernel 在某个 task 上只要有一条 workload 没通过，就不再运行后面的 task。
+8. 一个 kernel 在一个 task 上最多运行 30 分钟。进程报错、意外退出或超时，在这个进程里评测的 workload 在这个 task 上都记为不通过，原因写进报告。
+9. 报告和结果文件不等全部 kernel 结束才写：kernel 按顺序评测完一个，就写出一个。
 
 ## 4 输出
 
-每个 kernel 两个文件，写在 `--out` 下，编号和 kernel 文件相同：
+每个 kernel 在 `--out` 目录下有两个文件，文件名里的编号与 kernel 文件相同：
 
 | 文件 | 内容 |
 |---|---|
-| `<编号>.report.txt` | 报告，同时打印到终端。每条 workload 一行：各 task 过没过、快多少、合不合格；没通过的原因写在下一行 |
-| `<编号>.results.json` | 结果文件。里面记着 kernel 代码和 trace 文件的哈希 |
+| `<编号>.report.txt` | 报告，同时打印到终端 |
+| `<编号>.results.json` | 结果文件 |
 
-运行时读的不是 `--out` 下的这份，而是 Operator 目录下 `results/<架构>/` 里的那份，只有 CI 能写。代码的哈希变了，运行时不用这份结果；trace 的哈希变了，要重测。
+### 4.1 报告
 
-## 5 合格
+第一行是 kernel 的编号、架构、机器型号、种子和 `--repeats`。之后每条 workload 一行，从左到右依次是：
 
-一条 workload 上能不能用某个 kernel，只由一个函数判断：`aklr/core/kernel/result.py` 的 `qualified`。条件是必须通过的 task 都通过，并且比 baseline 快 1.05 倍以上。运行时和 CI 都用它。
+- workload 的各个维度，例如 `m=1`、`m=17..32`（范围）。如果这个 kernel 的各条 workload 在某个输入上不同，例如数据类型，这个输入也显示在这里。
+- 每个 task 的结论：`pass`、`FAIL`，`performance` 是 `measured` 或 `not measured`，它运行时报错则是 `FAIL`。没有运行的 task 不显示。
+- 加速比，例如 `1.52x`。没有测出耗时时不显示。
+- `qualified` 或 `not qualified`：这个 kernel 在这条 workload 上能不能被运行时使用。这一列是按 core 的规则算出来的，不是 evaluation 判定的。
 
-baseline 自己算错的 workload 上，不要求比它快：kernel 是对的就合格。同一次调用有几个合格的 kernel 时，运行时挑最快的。没测出时间的 workload 不合格。
+例如下面这个 kernel 在第一条 workload 上不够快，不是 `qualified`；在后面的 workload 上是：
+
+```
+kernel 86f75258 on gfx942 (MI300X), seed 0, repeats 3
+m=1  n=3072  static_check pass  correctness pass  cudagraph pass  torch_compile pass  performance measured  1.01x  not qualified
+m=2  n=3072  static_check pass  correctness pass  cudagraph pass  torch_compile pass  performance measured  1.46x  qualified
+...
+```
+
+task 没通过时，原因写在这条 workload 的下方。Baseline 的结果不对或运行报错时，下方还会多一行 `CHECK`。例如下面这条 workload，kernel 是对的，Baseline 的结果与 Reference 不一致：
+
+```
+m=1  n=3072  k=6144  n_blocks=24  k_blocks=48  static_check pass  correctness pass  cudagraph pass  torch_compile pass  performance measured  1.35x  qualified
+    correctness: group 0: the baseline's out: 98 against ToleranceCriterion(atol=0.01, rtol=0.01); ...
+    correctness: CHECK: the baseline is wrong or raised, to be looked into
+```
+
+### 4.2 结果文件
+
+结果文件记录：
+
+- kernel 的编号、架构、机器型号、种子和 `--repeats`。
+- kernel 源码的哈希，以及它用到的每个 trace 文件的哈希。
+- 每条 workload 上每个 task 的结果：是否通过、测量值、没通过的原因。
+
+运行时读取的是算子目录下 `results/<架构>/` 里的结果文件，不是 `--out` 目录下的这一份。`results/` 下的文件只能由 CI 写入。
+
+运行时只检查 kernel 源码的哈希：源码改动后，哈希不再匹配，运行时不再使用原来的结果，需要重新评测。trace 文件或算子的定义改动后，运行时发现不了，需要重新评测用到它们的 kernel。

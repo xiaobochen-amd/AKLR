@@ -70,7 +70,7 @@ class Glm53LayerBaseline(DistBaseline):
     cache, the aiter backends, SETTINGS in the environment. Each call points the layer's parameters, rotary
     table and caches at the call's tensors. Nothing is copied.
 
-    What to know before changing it (the reasons: ../README.md, section 8):
+    What to know before changing it (the reasons: ../README.md):
     - The operator's stream is whole, but a server's layer is given the layer before's MLP output not yet
       summed over the ranks. So every rank hands zeros for that output, and the layer's own MLP output is
       summed by one more fused_allreduce_rms_norm, as the next layer would.

@@ -30,7 +30,7 @@ EXPERTS_AT_ONCE = 32
 GAIN_SPAN = 3.0
 ATTENTION_MOST = 1.0  # the most of q_b and the absorb weights; the others' is 0
 # A row's 8 routed experts are drawn: their router logits are in ROUTE_LOGITS and the others' are 0, so
-# no rounding changes a route (the reasons: ../README.md, section 8).
+# no rounding changes a route (the reasons: ../README.md).
 ROUTE_LOGITS = (2.5, 4.5)
 
 
@@ -39,7 +39,7 @@ class Glm53LayerInitializer(Initializer):
 
     A trace's first line is what the model fixes. Each line after it is a step: [q, kv] for each request,
     its q rows of the step and the kv keys its last row sees. [0, kv] is a padding row. The format, and how
-    each input is drawn: ../README.md, section 8.
+    each input is drawn: ../README.md.
 
     What is the same on every rank is drawn from the seed alone: the step's tensors, the caches, the
     rotary table, the norms, qkv_a, the indexer's weights, the router and its bias. Each rank draws its own

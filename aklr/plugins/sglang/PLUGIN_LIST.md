@@ -1,43 +1,59 @@
 # SGLang plugin 的清单
 
-这份清单可以随时增删。怎么接、规则是什么，见 [README.md](README.md)。SGLang 调用的 aiter 函数见 [../aiter/PLUGIN_LIST.md](../aiter/PLUGIN_LIST.md)。
+这份清单列出 SGLang plugin 的每个模块已经接管了什么，以及还可以接管什么。统计的是 SGLang 1.0.0。
+
+怎么接管、规则是什么，见各个模块的 README。SGLang 调用的 aiter 函数不在这里，见 [../aiter/PLUGIN_LIST.md](../aiter/PLUGIN_LIST.md)。这份清单可以随时增删。
+
+“重点模型”一列是指哪些重点模型实际用到了它。空着表示还没有核对，不代表没有用到。
 
 ## 1 `kernels/`
 
-能接的是 `sglang.kernels.ops` 下名字不以下划线开头的函数，SGLang 1.0.0 里有 2538 个，不逐个列。接了的：
+可以接管的是 `sglang.kernels.ops` 下名字不以下划线开头的函数。数量很多，这里不逐个列出。
 
-| 函数 | 哪些重点模型调到 | AKLR |
-|---|---|---|
-| `sglang.kernels.ops.attention.dsa.triton_sparse_mla.triton_sparse_mla_fwd` | GLM-5.3 | `kernels/sparse_mla/`，gfx950 有 1 个 kernel |
+已经接管的：
+
+| SGLang 的函数 | 重点模型 | 算子 | 算子目录 |
+|---|---|---|---|
+| `sglang.kernels.ops.attention.dsa.triton_sparse_mla.triton_sparse_mla_fwd` | GLM-5.3 | `sglang.triton_sparse_mla_fwd@1` | `kernels/sparse_mla/` |
 
 ## 2 `layers/`
 
-能接的是 `sglang.srt.layers` 下名字不以下划线开头的类，不逐个列。接了的：
+可以接管的是 `sglang.srt.layers` 下名字不以下划线开头的类。数量很多，这里不逐个列出。
 
-| 类 | 哪些重点模型调到 | AKLR |
-|---|---|---|
-| `sglang.srt.layers.activation.SiluAndMul` | GLM-5.3（前 3 层的 dense MLP） | `layers/activation/`：`forward_cuda` 由 Operator `sglang.silu_and_mul@1` 接管，gfx942 有 1 个 kernel |
+已经接管的：
+
+| SGLang 的类 | 重点模型 | 算子 | 算子目录 |
+|---|---|---|---|
+| `sglang.srt.layers.activation.SiluAndMul` | GLM-5.3 | `sglang.silu_and_mul@1` | `layers/activation/` |
 
 ## 3 `models/`
 
-| 模型 | SGLang 里的架构名 | AKLR |
+已经接管的：
+
+| 架构名 | 模型 | 模型目录 |
 |---|---|---|
-| GLM-5.3 | `GlmMoeDsaForCausalLM` | `models/glm53/`：模型类、里面的模型、解码层、MoE（FP8 权重）是我们的类。MoE 的 `forward` 由 Operator `sglang.glm53_moe_fp8@1` 接管，gfx942 有 1 个 kernel（1 到 16 行） |
+| `GlmMoeDsaForCausalLM` | GLM-5.2、GLM-5.3 | `models/glm53/` |
+
+`models/glm53/` 里已有的块：
+
+| 块 | 算子 | 算子目录 |
+|---|---|---|
+| MoE，权重是 FP8 | `sglang.glm53_moe_fp8@1` | `models/glm53/layers/moe/` |
 
 ## 4 `monokernels/`
 
-| 模型 | SGLang 里的架构名 | AKLR |
-|---|---|---|
-| GLM-5.3 | `GlmMoeDsaForCausalLM` | `monokernels/glm53/` |
-| GLM-5.3 的草稿模型 | `GlmMoeDsaForCausalLMNextN` | `monokernels/glm53/` |
+已经接管的：
 
-GLM-5.3 做了的模块：
-
-| 目录 | Operator | kernel |
+| 架构名 | 模型 | 模型目录 |
 |---|---|---|
-| `embed/` | `sglang.glm53_embed@1` | gfx950 有 1 个 |
-| `layers/` | `sglang.glm53_dense_index_layer@1` | gfx950 有 1 个 |
-| `layers/` | `sglang.glm53_moe_index_layer@1` | gfx950 有 1 个 |
-| `layers/` | `sglang.glm53_moe_layer@1` | gfx950 有 1 个 |
-| `head/` | `sglang.glm53_head@1` | gfx950 有 1 个 |
-| `nextn_entry/` | `sglang.glm53_nextn_entry@1` | gfx950 有 1 个 |
+| `GlmMoeDsaForCausalLM` | GLM-5.3 | `monokernels/glm53/` |
+| `GlmMoeDsaForCausalLMNextN` | GLM-5.3 的草稿模型 | `monokernels/glm53/` |
+
+`monokernels/glm53/` 里已有的块：
+
+| 块 | 算子 | 算子目录 |
+|---|---|---|
+| token embedding | `sglang.glm53_embed@1` | `monokernels/glm53/embed/` |
+| 层，三种 | `sglang.glm53_dense_index_layer@1`、`sglang.glm53_moe_index_layer@1`、`sglang.glm53_moe_layer@1` | `monokernels/glm53/layers/` |
+| 输出层 | `sglang.glm53_head@1` | `monokernels/glm53/head/` |
+| 草稿模型那一层的输入 | `sglang.glm53_nextn_entry@1` | `monokernels/glm53/nextn_entry/` |

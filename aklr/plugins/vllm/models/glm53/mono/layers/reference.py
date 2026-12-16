@@ -345,7 +345,7 @@ class _LayerReference(DistReference):
     }
 
     def check(self, actual: dict[str, Any], expected: dict[str, Any]) -> Correctness:
-        """As Reference.check, with three differences (the reasons: ../README.md, section 8).
+        """As Reference.check, with three differences (the reasons: ../README.md).
 
         kv_cache is compared as decoded values, at the slots where the two caches differ in bytes
         (_slots_apart).

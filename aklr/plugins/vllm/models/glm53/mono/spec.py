@@ -9,7 +9,7 @@ kernel, then vLLM's own final norm. A step handed over never falls back to vLLM'
 kernel stops the server with an error. With the check switch on, check.py's CheckedMonoRunner runs the
 steps instead.
 
-How this is wired into vLLM: README.md, section 2.
+How this is wired into vLLM: README.md.
 """
 
 from collections.abc import Callable

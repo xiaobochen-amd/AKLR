@@ -3,7 +3,7 @@
 
 """The check switch (AKLR_PLUGIN_VLLM_MONO_CHECK=1) for GLM-5.3: vLLM's own code computes each step handed
 over, and AKLR's kernels are run on the same inputs and compared with it in the log. What is compared and
-how to read the log: README.md, section 6.
+how to read the log: README.md.
 
 A layer's kernel writes the layer's caches, as vLLM's own layer does. So the kernels run first and vLLM's
 own code last: the caches are left as vLLM writes them.

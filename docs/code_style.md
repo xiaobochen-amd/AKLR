@@ -18,7 +18,7 @@ kernel 文件（`impls/` 下的 json）里的源码不在这份规范里。它�
 克隆仓库后装一次钩子：
 
 ```bash
-pip install -r requirements.txt
+pip3 install -r requirements.txt
 pre-commit install
 ```
 

@@ -1,0 +1,260 @@
+# AKLR 的 core
+
+core 定义算子、kernel、结果文件是什么，并在运行时为每一次调用选择 kernel。core 不依赖 evaluation 和 plugins。
+
+下文把 aiter、SGLang 和 vLLM 统称为引擎。
+
+| 文件或目录 | 内容 |
+|---|---|
+| `operator/` | 算子：接口、Reference、Baseline、Initializer、判据、workload |
+| `kernel/` | kernel：读取和检查 kernel 文件，编译，结果文件，合格的判断 |
+| `runtime/` | 运行时：为每一次调用选择 kernel |
+| `platform/` | 本机的信息：GPU 的架构和型号，安装的库的版本，环境变量开关 |
+| `logger.py` | 日志 |
+
+## 1 概念
+
+| 名词 | 是什么 | 在哪里 |
+|---|---|---|
+| 算子（Operator） | 对引擎里一个可以被接管的函数的描述：它的接口、正确答案、引擎自己的实现、测试输入怎么生成 | 算子目录的 `operator.py` |
+| workload | 算子的一类调用：各个维度的大小或范围，各个输入的数据类型或取值 | 写在 kernel 文件里 |
+| kernel | 一个算子在一种 GPU 架构上的一份实现，声明它支持哪些 workload | `impls/<架构>/<编号>.json` |
+| 结果文件 | 一个 kernel 在它的每条 workload 上，各个 task 的评测结果 | `results/<架构>/<编号>.results.json` |
+
+接管是指用 AKLR 的 kernel 代替引擎自己的实现。
+
+一个算子的全部内容放在一个目录里，称为算子目录。相近的几个算子可以放在同一个目录里。
+
+```
+aklr/plugins/aiter/gemm/
+├── operator.py       算子
+├── reference.py      正确答案
+├── baseline.py       引擎自己的实现
+├── initializer.py    测试输入怎么生成
+├── traces/           生成测试输入用的 trace 文件
+├── workloads/        真实服务里录到的 workload，供写 kernel 的人参考
+├── impls/gfx942/<编号>.json              kernel
+└── results/gfx942/<编号>.results.json    结果文件
+```
+
+## 2 算子
+
+### 2.1 组成
+
+一个算子是 `Operator` 的子类，要设置下面 6 个字段：
+
+| 字段 | 内容 |
+|---|---|
+| `name` | 名字，按惯例写成 `引擎.名字@版本`，例如 `aiter.gemm_a8w8_blockscale@1`。版本是接口的版本 |
+| `requires` | 测试过的引擎版本，例如 `{"aiter": ">=0.1.30"}`。本机的版本不满足时，这个算子不会被使用 |
+| `definition` | 接口：输入和输出。照着引擎的函数写，输入是它的参数，顺序相同；输出是它的返回值，顺序相同。接管一个类的方法时，输入还包括计算时从对象上读取的权重和配置，见各个模块的 README |
+| `reference` | 正确答案。`run` 计算正确的结果；`criteria` 规定 kernel 的结果离它多远算正确 |
+| `baseline` | 引擎自己的实现。`run` 调用引擎原来的函数。它还规定一次调用怎么计时，kernel 用同样的方法计时 |
+| `initializer` | 为一条 workload 生成测试输入。默认的 `Initializer` 只能处理不带 trace 的 workload：标量用写明的取值，浮点张量用随机数。其他情况要写自己的子类，重写 `generate` |
+
+下面是一个最小的例子，改自 `tests/fake_op/operator.py`。它计算 `y = a + b`：
+
+```python
+import torch
+
+from aklr.core.operator import Axis, Baseline, Definition, Initializer, Operator, Reference, Scalar, Tensor
+from aklr.core.operator.criteria import FP32_TOLERANCE
+
+F32 = (torch.float32,)
+m = Axis(name="m", description="rows")
+k = Axis(name="k", description="columns")
+
+
+class SumReference(Reference):
+    criteria = {"y": {torch.float32: FP32_TOLERANCE}}
+
+    def run(self, a, b, negate=False):
+        return -(a + b) if negate else a + b
+
+
+class SumBaseline(Baseline):
+    def run(self, a, b, negate=False):
+        return -(a + b) if negate else a + b
+
+
+class Sum(Operator):
+    name = "fake.sum@1"
+    requires: dict[str, str] = {}
+    definition = Definition(
+        description="y = a + b, negated where negate",
+        inputs={
+            "a": Tensor(shape=(m, k), dtypes=F32, description="a"),
+            "b": Tensor(shape=(m, k), dtypes=F32, description="b"),
+            "negate": Scalar(type=bool, description="whether y is -(a + b)", optional=True, default=False),
+        },
+        outputs={"y": Tensor(shape=(m, k), dtypes=F32, description="the sum", mutable=True)},
+    )
+    reference = SumReference
+    baseline = SumBaseline
+    initializer = Initializer
+```
+
+### 2.2 接口的规则
+
+- 输入是张量（`Tensor`）或标量（`Scalar`）。张量要写形状和允许的数据类型，形状由命名的维度（`Axis`）组成。
+- 可以不传的输入标 `optional=True`。标量用 `default` 写不传时的默认值。
+- 函数会写入的张量标 `mutable=True`。所有输出都必须标。
+- 如果函数写入一个输入并把它返回，例如 `out`，这个名字在输入和输出里各写一次，形状和数据类型相同。
+
+### 2.3 判据
+
+`Reference.criteria` 规定每个被写入的张量怎么判断。它是一个两层的字典：先按张量的名字，再按数据类型，给出判据。它必须正好覆盖接口里标了 `mutable` 的张量。
+
+判据有三种：
+
+| 判据 | 什么时候算正确 |
+|---|---|
+| `SNRCriterion(min_db=...)` | 信噪比不低于 `min_db` |
+| `ToleranceCriterion(atol=..., rtol=...)` | 每个元素与正确值的差不超过 `atol + rtol * |正确值|` |
+| `EqualCriterion()` | 每个元素都与正确值相等 |
+
+形状、数据类型或设备与正确值不同的张量，直接判为不正确。
+
+常用的判据在 `aklr/core/operator/criteria.py` 里有现成的，例如 `FP32_TOLERANCE`、`BF16_TOLERANCE`、`FP8_E4M3_SNR`。算子需要别的数值时自己写，并在旁边写明原因。
+
+### 2.4 可以重写的方法
+
+| 方法 | 默认的行为 | 什么时候重写 |
+|---|---|---|
+| `supports(call)` | 这次调用符合接口：数据类型和取值都允许，各张量的维度一致 | 接口表达不了的限制。只能依据指纹里有的信息来判断，因为同一个指纹只问一次 |
+| `fingerprint(call)` | 一次调用的指纹。指纹相同的调用，运行时只选一次 kernel，之后重复使用。默认包括每个张量的形状、数据类型等，以及其他输入的值 | 某个输入每次调用都在变，但不影响选哪个 kernel |
+| `infer_outputs(call)` | 根据输入推出每个输出的形状和数据类型 | 默认的方法推不出来的时候，例如输出的某个维度不是任何输入的维度 |
+
+`Operator` 的其他方法属于框架，算子不要重写。
+
+### 2.5 多卡算子
+
+由几张 GPU 一起计算的算子继承 `DistOperator`，它的 `reference` 和 `baseline` 分别继承 `DistReference` 和 `DistBaseline`。
+
+- 每张 GPU 一个进程，每个进程用自己的输入调用函数，函数自己和其他进程通信。
+- GPU 的数量是 workload 的一个维度 `ranks`，必须写成固定的大小。
+- `DistReference` 和 `DistBaseline` 有 `setup()` 和 `teardown()`，用来准备和清理它们额外需要的东西，例如各进程共享的显存。
+
+## 3 kernel 文件
+
+### 3.1 字段
+
+一个 kernel 是一个 JSON 文件，文件名是它的编号，8 位小写的十六进制数。编号在整个仓库里不能重复。例如上面那个算子的一个 kernel：
+
+```json
+{
+  "operator": "fake.sum@1",
+  "description": "y = a + b, negated where negate, for 4 rows of 8 columns",
+  "authors": ["your-github-name"],
+  "arch": "gfx942",
+  "workloads": [
+    {
+      "operator": "fake.sum@1",
+      "axes": {"m": {"fixed": 4}, "k": {"fixed": 8}},
+      "inputs": {
+        "a": {"tensor": {"dtype": "float32"}},
+        "b": {"tensor": {"dtype": "float32"}},
+        "negate": {"scalar": false}
+      }
+    }
+  ],
+  "language": "triton",
+  "requires": {"triton": ">=3.8"},
+  "entry": "kernel.py::run",
+  "sources": {
+    "kernel.py": "def run(a, b, negate=False):\n    return -(a + b) if negate else a + b\n"
+  }
+}
+```
+
+| 字段 | 内容 | 要求 |
+|---|---|---|
+| `operator` | 算子的名字 | 与所在算子目录里的算子一致 |
+| `description` | 这个 kernel 的说明 | 不能为空 |
+| `authors` | 作者的 GitHub 用户名。kernel 出了问题时找他们 | 列表，可以为空 |
+| `arch` | GPU 架构，例如 `gfx950` | 与所在目录 `impls/<架构>/` 一致 |
+| `workloads` | 这个 kernel 支持的 workload，见 3.2 | 至少一条 |
+| `language` | `triton`、`flydsl` 或 `hip` | |
+| `requires` | 需要的库和版本，例如 `{"triton": ">=3.8"}` | 必须包含 `language` 对应的库。例如 `language` 是 `triton` 时，要写 `triton` 的版本 |
+| `entry` | 入口，写成 `文件::函数` | 文件在 `sources` 里 |
+| `sources` | 源码。一个字典，键是文件名，值是文件的内容 | 路径不能是绝对路径，不能含 `..` |
+
+### 3.2 workload
+
+一条 workload 有 4 个字段：
+
+| 字段 | 内容 |
+|---|---|
+| `operator` | 算子的名字 |
+| `axes` | 各个维度。固定的大小写 `{"fixed": 4}`，范围写 `{"range": [1, 16]}`，两端都包含 |
+| `inputs` | 各个输入。张量写数据类型 `{"tensor": {"dtype": "float32"}}`，不传的张量写 `{"tensor": null}`；标量写取值 `{"scalar": false}` |
+| `traces` | 一个列表，里面是 trace 文件的路径，相对于算子目录。例如 `["traces/m_1_16.json"]` |
+
+规则：
+
+- 写出来的值必须是算子的接口允许的。没有写出来的维度或输入，表示任意值都可以。
+- 每个输入都写了，并且每个维度都是固定的大小，这样的 workload 不需要 trace。其余的 workload 必须写 `traces`，评测按 trace 生成测试输入。
+- trace 文件的格式由算子自己的 Initializer 决定。
+
+### 3.3 入口函数
+
+入口函数按算子的接口被调用：参数的名字和顺序与算子的输入一致，可以不传的参数的默认值也一致。
+
+| 语言 | 入口 |
+|---|---|
+| `triton`、`flydsl` | Python 文件里的一个顶层函数 |
+| `hip` | `.hip` 文件里用 `TORCH_LIBRARY_EXPAND(TORCH_EXTENSION_NAME, m)` 注册的 op，名字与 `entry` 里写的函数名相同。其余的 `.hip` 文件和它一起编译，别的文件是头文件 |
+
+源码还要满足评测 `static_check` 的规则，见 [../evaluation/TASK_LIST.md](../evaluation/TASK_LIST.md)。
+
+### 3.4 编译和缓存
+
+kernel 在第一次被调用时编译。源码写到 `$AKLR_KERNEL_CACHE_DIR` 下，默认是 `~/.cache/aklr/kernels`，每个 kernel 一个目录，目录名取自 kernel 代码的哈希。
+
+`hip` 的编译结果也放在这个目录里。`triton` 和 `flydsl` 编译到它们自己的缓存里。
+
+## 4 合格的标准
+
+一个 kernel 在一条 workload 上合格，运行时才会在这条 workload 上使用它。要同时满足：
+
+1. `static_check`、`correctness`、`cudagraph`、`torch_compile` 这 4 个 task 全部通过。没有运行的 task 视为没通过。
+2. 速度至少是 Baseline 的 1.05 倍。没有测出耗时的 workload 不合格。
+
+有一个例外：Baseline 在某条 workload 上算错或报错时，这条 workload 不要求达到 1.05 倍，但仍然要测出耗时。
+
+判断的函数是 `aklr/core/kernel/result.py` 的 `qualified`，运行时和评测的报告用的都是它。
+
+另外，下面的 kernel 整个不会被使用：
+
+- 没有结果文件。
+- 结果文件是用另一份源码测出来的。kernel 的 `sources`、`entry`、`language` 或 `requires` 改动后，原来的结果不再有效，要重新评测。只增加 workload 不影响已有的结果。
+- 本机安装的库不满足 kernel 或算子的 `requires`。
+- 架构与本机的 GPU 不同。只要架构相同，结果是在哪台机器上测出来的都可以。
+
+## 5 运行时怎么选 kernel
+
+引擎每次调用一个被接管的函数，运行时按下面的步骤选 kernel。任何一步选不出来，这次调用就运行引擎自己的实现。
+
+1. 这个算子在本机没有任何可以使用的 kernel：不选。
+2. 计算这次调用的指纹（`fingerprint`）。同一个指纹只选一次，之后直接用上次的结果。
+3. 第一次见到这个指纹时，正在录制 CUDA graph：这一次不选，因为 kernel 还没有编译，不能在录制的过程中编译。
+4. 算子不支持这次调用（`supports` 返回 `False`）：不选。
+5. 把这次调用读成一条 workload，找出符合条件的 kernel：它有一条 workload 包含这次调用，并且它在这条 workload 上合格。
+6. 如果其中有固定大小的 workload，只在这些里面选，因为它们的加速比正是在这个大小上测出来的。没有的话，在带范围的 workload 里面选。
+7. 选加速比最高的那个 kernel。
+
+plugin 主要通过两个接口使用运行时，都在 `aklr.core.runtime` 里：
+
+| 接口 | 作用 |
+|---|---|
+| `select(operator, args, kwargs)` | 只选不运行。返回选中的 kernel 和它的函数；没选出来返回 `None` |
+| `dispatcher(operator, fallback)` | 返回一个函数。调用它时，选出了 kernel 就运行 kernel，否则运行 `fallback` |
+
+模型被 torch.compile 编译时：
+
+- `select` 在编译的过程中返回 `None`。
+- `dispatcher` 返回的函数在编译过的代码里是一个 torch 自定义算子，所以仍然是每次调用时选 kernel。有可选输出的算子包装不成自定义算子，编译过的代码里运行 `fallback`。
+
+接口里有“写入并返回的输入”的算子不能用 `dispatcher`，会报 `NotImplementedError`，要用 `select`。
+
+加 `AKLR_LOG_LEVEL=INFO`，日志里会写出因为版本不符、没有结果文件、结果文件与源码不匹配而没有被使用的算子和 kernel。结果不合格的 kernel 不会写进日志。
