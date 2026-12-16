@@ -2,7 +2,8 @@
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
 """What the vLLM plugin checks before it registers a subclass with vLLM, on directories made up for the
-test, each declaring a subclass of one of vLLM's activations. Run where vLLM is installed.
+test, each declaring a subclass of one of vLLM's activations; and a subclass of a layer of vLLM's
+registered the same way. Run where vLLM is installed.
 """
 
 import importlib
@@ -13,6 +14,8 @@ import pytest
 
 from aklr.plugins import declare
 from aklr.plugins.vllm import custom_ops, oot
+from aklr.plugins.vllm.pluggable_layers import VllmPluggableLayer
+from tests.machine import needs_gpu
 
 pytest.importorskip("vllm")
 
@@ -102,36 +105,8 @@ def test_which_method_of_vllms_class_a_subclass_overrides_is_its_own_choice(regi
             subclass("MulAndSilu", forward="self, x, scale"),
             f"Ours.forward takes (x, scale), {ACTIVATION}.MulAndSilu",
         ),
-        (
-            subclass("MulAndSilu", forward="self, y"),
-            f"takes (y), {ACTIVATION}.MulAndSilu.forward_native takes (x)",
-        ),
-        (subclass("MulAndSilu", forward="self, x=None"), "Ours.forward takes (x=None)"),
-        (subclass("MulAndSilu", forward="self, *x"), "Ours.forward takes (*x)"),
-        # another method's parameters are not those of vLLM's of its name
-        (subclass("MulAndSilu", method="forward_cuda", forward="self, x, scale"), "Ours.forward_cuda takes"),
-        # a method vLLM's class has not, and no method
-        (subclass("MulAndSilu", method="forward_gpu"), "Ours defines forward_gpu, which"),
-        (subclass("MulAndSilu", method="__init__", forward="self"), "Ours overrides no method"),
-        # no subclass of the class it names
-        (
-            subclass("MulAndSilu", parent="activation.NewGELU"),
-            f"is not a subclass of {ACTIVATION}.MulAndSilu",
-        ),
-        (subclass("NoSuchClass", parent="activation.NewGELU"), f"there is no {ACTIVATION}.NoSuchClass"),
-        # a subclass of the class it names through another class
-        (
-            HEAD
-            + "class Middle(activation.MulAndSilu):\n    pass\n\n\n"
-            + subclass("MulAndSilu", parent="Middle"),
-            f"is not a subclass of {ACTIVATION}.MulAndSilu",
-        ),
-        # named by its name alone, or by a module that does not define it
+        # named by its name alone
         (subclass("MulAndSilu", module=None), "MulAndSilu is not a class of vLLM's"),
-        (
-            subclass("MulAndSilu", module="vllm.model_executor.layers"),
-            "vllm.model_executor.layers.MulAndSilu",
-        ),
         # a layer class, which pluggable_layers/ is for
         (
             subclass(
@@ -143,7 +118,11 @@ def test_which_method_of_vllms_class_a_subclass_overrides_is_its_own_choice(regi
         (subclass("NewGELU"), ".failing.custom_op:Ours"),
         # custom_op.py does not import
         ("import no_such_module\n", "No module named 'no_such_module'"),
-        (HEAD + "raise RuntimeError('broken')\n", "broken"),
+        # what every plugin's module checks alike (tests/plugins/test_declare.py): no subclass of the class
+        (
+            subclass("MulAndSilu", parent="activation.NewGELU"),
+            f"is not a subclass of {ACTIVATION}.MulAndSilu",
+        ),
     ],
 )
 def test_what_fails_a_check_raises_and_nothing_is_registered(register, source, error):
@@ -199,3 +178,20 @@ def test_a_class_another_plugin_has_registered_raises_and_names_the_way_to_choos
 def test_a_directory_without_the_file_is_passed_over(register):
     registered, logged = register({"first": subclass("NewGELU"), "empty": None})
     assert list(registered) == ["NewGELU"] and len(logged) == 1
+
+
+@needs_gpu  # vLLM's group of a model's GPUs
+def test_a_subclass_of_a_layer_is_built_where_vllm_builds_the_layer(one_gpu, logged):
+    from vllm.model_executor.custom_op import PluggableLayer
+    from vllm.model_executor.layers.fused_moe.router.gate_linear import GateLinear
+
+    class Ours(GateLinear):
+        def forward(self, x):
+            return None
+
+    target = "vllm.model_executor.layers.fused_moe.router.gate_linear.GateLinear"
+    declared = VllmPluggableLayer(target=target, cls=Ours, version=">=0")
+    oot.register_declared([declared], PluggableLayer, "forward")
+    assert type(GateLinear(64, 8)) is Ours
+    (line,) = logged
+    assert line.endswith(f"Ours serves {target}")

@@ -1,20 +1,19 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
-"""Kernels of the made-up operator and their results, as the files the framework reads, and calls of it."""
+"""Kernels of the made-up operators and their results, as the files the framework reads, and calls of them."""
 
 import inspect
 import json
 from pathlib import Path
 
-import pytest
 import torch
 
 from aklr.core.kernel import Kernel, KernelResults, TaskResult, WorkloadResult
 from aklr.core.kernel.result import REQUIRED_TASKS
 from aklr.core.operator import Operator
 from aklr.core.platform.device import arch
-from aklr.core.platform.versions import version
+from tests.fake_op.dist_operator import AllSum
 from tests.fake_op.operator import Sum
 
 NAME = Sum.name
@@ -49,7 +48,11 @@ at::Tensor run(const at::Tensor& a, const at::Tensor& b, bool negate) {
 """
     + HIP_REGISTRATION
 )
-compiles_hip = pytest.mark.skipif(version("hip") is None, reason="no hipcc or ninja to compile a hip kernel")
+# a kernel of AllSum, the operator several GPUs compute, that is right
+DIST_SOURCE = (
+    "import torch.distributed as dist\n\n\n"
+    "def run(x):\n    y = x.clone()\n    dist.all_reduce(y)\n    return y\n"
+)
 
 
 def workload(m: int | tuple[int, int], negate: bool = False) -> dict:
@@ -62,13 +65,24 @@ def workload(m: int | tuple[int, int], negate: bool = False) -> dict:
     return {"operator": NAME, "axes": axes, "inputs": inputs, "traces": ["traces/m.json"]}
 
 
+def dist_workload(ranks: int, m: int = 4) -> dict:
+    """A workload of AllSum as JSON: x of m rows and 8 columns on each of ranks GPUs."""
+    axes = {"m": {"fixed": m}, "k": {"fixed": 8}, "ranks": {"fixed": ranks}}
+    return {"operator": AllSum.name, "axes": axes, "inputs": {"x": {"tensor": {"dtype": "float32"}}}}
+
+
+def here() -> str:
+    """The arch a kernel is to be for to be used on this machine; gfx000 where it has no GPU."""
+    return arch(torch.cuda.current_device()) if torch.cuda.is_available() else "gfx000"
+
+
 def kernel_file(workloads: list[dict], source: str = SOURCE) -> dict:
-    """A kernel file's JSON: source for these workloads, for this machine's GPU."""
+    """A kernel file's JSON: source for these workloads, of their operator, for this machine's GPU."""
     return {
-        "operator": NAME,
-        "description": "a + b",
+        "operator": workloads[0]["operator"],
+        "description": "made up for a test",
         "authors": [],
-        "arch": arch(torch.cuda.current_device()),
+        "arch": here(),
         "workloads": workloads,
         "language": "triton",
         "requires": {"triton": ">=0"},
@@ -127,5 +141,6 @@ def add(operator: type[Operator], kernel_id: str, workloads: list[dict], speedup
 
 
 def call(m: int) -> tuple[torch.Tensor, torch.Tensor]:
-    """a and b of m rows and 8 columns, on the GPU."""
-    return torch.randn(m, 8, device="cuda"), torch.randn(m, 8, device="cuda")
+    """a and b of m rows and 8 columns, on the GPU where there is one."""
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    return torch.randn(m, 8, device=device), torch.randn(m, 8, device=device)

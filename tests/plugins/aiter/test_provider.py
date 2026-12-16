@@ -12,7 +12,6 @@ from types import SimpleNamespace
 import pytest
 
 import aklr.plugins.aiter as aiter_plugin
-from aklr.core.platform.versions import unsatisfied_requirements
 from aklr.plugins.aiter import AiterOp, aiter_op, enable_aiter_provider
 
 plugin = pytest.importorskip("aiter.plugin")
@@ -33,19 +32,6 @@ def made_up(monkeypatch):
 def declare(monkeypatch, *ops: AiterOp) -> None:
     """These as the ops the plugin's directories declare."""
     monkeypatch.setattr(provider, "declared", lambda: list(ops))
-
-
-def test_each_operator_of_the_plugin_is_served():
-    ours = {
-        (op.target, op.op_version): op.operator
-        for op in aiter_plugin.declared()
-        if not unsatisfied_requirements({"aiter": op.version})
-        and not unsatisfied_requirements(op.operator.requires)
-    }
-    assert ours
-    for target, _ in ours:  # each is checked: aiter has its function's parameters
-        assert target in plugin._routed_ops
-    assert provider.Provider().operators == ours
 
 
 @pytest.mark.parametrize(

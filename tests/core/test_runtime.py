@@ -15,6 +15,9 @@ from aklr.core.kernel.result import REQUIRED_TASKS
 from aklr.core.operator import Operator
 from aklr.core.runtime import dispatch, dispatcher, select
 from tests.fake_op.kernels import add, call, kernel_file, results_file, workload, write
+from tests.machine import needs_gpu
+
+pytestmark = needs_gpu  # a kernel is picked for a call on a GPU
 
 
 def picked(operator: type[Operator], *args: object, **kwargs: object) -> str | None:
@@ -208,9 +211,10 @@ def test_past_the_most_choices_kept_the_one_longest_unused_is_dropped(operator, 
     add(operator, "000000a1", [workload((2, 16))], speedups=[2.0])
     monkeypatch.setattr(dispatch, "_choices", OrderedDict())
     monkeypatch.setattr(dispatch, "MAX_CHOICES", 2)
-    for rows in (4, 5, 4, 6):  # 4 is used again before 6 comes, so 5 is the one longest unused
-        assert picked(operator, *call(rows)) == "000000a1"
-    # each call's rows: the first axis of its first tensor
-    kept = [key[1][0][0][0] for key in dispatch._choices]
-    assert kept == [4, 6]
-    assert picked(operator, *call(5)) == "000000a1"  # chosen again
+    calls = {rows: call(rows) for rows in (4, 5, 6)}
+    first = {rows: select(operator, calls[rows], {}) for rows in (4, 5)}
+    assert select(operator, calls[4], {}) is first[4]  # used again before 6 comes: 5 is the longest unused
+    select(operator, calls[6], {})
+    assert select(operator, calls[4], {}) is first[4]  # kept
+    again = select(operator, calls[5], {})  # dropped, and chosen again: the same kernel, another choice
+    assert again is not first[5] and again.kernel.id == "000000a1"

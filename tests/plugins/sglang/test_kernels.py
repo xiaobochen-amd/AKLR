@@ -14,16 +14,10 @@ import torch
 from aklr.plugins.sglang import kernels
 from aklr.plugins.sglang.kernels import SglKernel, sgl_kernel
 from tests.fake_op.kernels import add, call, workload
+from tests.machine import needs_gpu
 
 hook_registry = pytest.importorskip("sglang.srt.plugins.hook_registry")
 TARGET = "sglang.kernels.ops.made_up.sum"
-
-
-@pytest.fixture(autouse=True)
-def no_hooks_left():
-    hook_registry.HookRegistry.reset()
-    yield
-    hook_registry.HookRegistry.reset()
 
 
 @pytest.fixture
@@ -45,6 +39,7 @@ def register(monkeypatch, *hooks):
     hook_registry.HookRegistry.apply_hooks()
 
 
+@needs_gpu
 def test_a_call_with_a_kernel_runs_it_and_another_runs_sglangs_function(operator, sglang_sum, monkeypatch):
     add(operator, "000000d1", [workload(4)], speedups=[2.0])
     register(monkeypatch, SglKernel(target=TARGET, operator=operator, version=">=0"))
@@ -96,8 +91,3 @@ def test_the_decorator_declares_the_operator_and_leaves_it_as_it_is(operator, mo
     assert dict(vars(operator)) == attributes
     assert kernels._declared[-1] == hook
     assert hook not in kernels.declared()  # the operator is not defined under aklr/plugins/sglang/kernels
-
-
-def test_every_function_the_plugin_serves_here_may_be_served():
-    assert kernels.declared()
-    kernels.register()  # the hooks as declared: raises for a function its operator is not

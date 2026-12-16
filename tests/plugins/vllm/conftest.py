@@ -5,17 +5,9 @@
 imported here inside the fixtures only.
 """
 
-import importlib
-import shutil
-import sys
-from pathlib import Path
-from types import ModuleType
-
 import pytest
 
 from aklr.plugins.vllm import custom_ops, models, pluggable_layers
-
-PLUGIN = Path(custom_ops.__file__).parents[1]  # aklr/plugins/vllm
 
 
 @pytest.fixture(autouse=True)
@@ -73,41 +65,3 @@ def one_gpu(vllm_config, tmp_path):
     initialize_model_parallel(1, 1)
     yield
     cleanup_dist_env_and_memory()
-
-
-def _copied(directory: str, to: Path, monkeypatch) -> ModuleType:
-    """The operator.py of a directory of the plugin, imported from a copy in a directory of the test's
-    own: the operator defined there is the same but for where its kernels are read from.
-    """
-    to.mkdir()
-    shutil.copy(PLUGIN / directory / "operator.py", to)
-    monkeypatch.syspath_prepend(to.parent)
-    return importlib.import_module(f"{to.name}.operator")
-
-
-@pytest.fixture
-def silu_operator(tmp_path, monkeypatch):
-    """The SiluAndMul operator with no kernel but those the test puts in its directory, which
-    AklrSiluAndMul is given in place of the plugin's.
-    """
-    from aklr.plugins.vllm.custom_ops.activation import custom_op
-
-    directory = tmp_path.with_name(f"{tmp_path.name}_silu")
-    module = _copied("custom_ops/activation", directory, monkeypatch)
-    monkeypatch.setattr(custom_op, "operator", module)
-    yield module.SiluAndMul
-    del sys.modules[f"{directory.name}.operator"], sys.modules[directory.name]
-
-
-@pytest.fixture
-def gate_operator(tmp_path, monkeypatch):
-    """The GateLinear operator with no kernel but those the test puts in its directory, which
-    AklrGateLinear is given in place of the plugin's.
-    """
-    from aklr.plugins.vllm.pluggable_layers.gate_linear import pluggable_layer
-
-    directory = tmp_path.with_name(f"{tmp_path.name}_gate")
-    module = _copied("pluggable_layers/gate_linear", directory, monkeypatch)
-    monkeypatch.setattr(pluggable_layer, "operator", module)
-    yield module.GateLinear
-    del sys.modules[f"{directory.name}.operator"], sys.modules[directory.name]

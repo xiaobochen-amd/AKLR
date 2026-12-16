@@ -9,15 +9,8 @@ import pytest
 import torch
 
 from aklr.core.kernel import Kernel, KernelResults, build, qualified, speedup
-from tests.fake_op.kernels import (
-    SOURCE,
-    call,
-    compiles_hip,
-    hip_kernel_file,
-    kernel_file,
-    results_file,
-    workload,
-)
+from tests.fake_op.kernels import SOURCE, call, hip_kernel_file, kernel_file, results_file, workload
+from tests.machine import needs_gpu, needs_hip
 
 
 def test_a_kernel_file_is_read_and_written_back(operator):
@@ -103,7 +96,8 @@ def test_a_kernel_is_built_into_a_function_called_as_the_operators(operator, ker
     assert (built / "kernel.py").read_text() == SOURCE
 
 
-@compiles_hip
+@needs_gpu
+@needs_hip
 def test_a_hip_kernel_is_compiled_into_an_op_called_and_read_as_the_operators_function(operator):
     kernel = Kernel.from_json("000000a1", operator, hip_kernel_file([workload(4)]))
     a, b = call(4)

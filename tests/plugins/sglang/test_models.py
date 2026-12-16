@@ -1,18 +1,13 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
-"""The sglang plugin's models: GLM-5.3's architecture found to be AKLR's class, what is checked before a
-class is registered, and how AKLR's classes differ from sglang's they copy. No model is built here: a
-server is what builds one. Run where sglang is installed.
+"""The sglang plugin's models: an architecture of sglang's found to be the class declared for it, and what
+is checked before a class is registered, on classes made up for the test. No model is built here: a server
+is what builds one. Run where sglang is installed.
 """
 
-import ast
-import difflib
 import importlib
-import inspect
 import itertools
-import textwrap
-from types import SimpleNamespace
 
 import pytest
 import torch
@@ -22,8 +17,7 @@ from aklr.plugins.sglang.models import SglModel
 
 registry = pytest.importorskip("sglang.srt.models.registry")
 
-GLM = "GlmMoeDsaForCausalLM"
-OURS = f"aklr.plugins.sglang.models.glm53.model:{GLM}"
+GLM, DEEPSEEK = "GlmMoeDsaForCausalLM", "DeepseekV3ForCausalLM"  # two architectures sglang has a model of
 SUBCLASS = "from sglang.srt.models import {module}\n\n\nclass {name}({module}.{of}):\n    pass\n"
 numbers = itertools.count()
 
@@ -57,9 +51,17 @@ def made(tmp_path, monkeypatch):
         (tmp_path / package).mkdir()
         (tmp_path / package / "__init__.py").write_text("")
         (tmp_path / package / "model.py").write_text(f"{source}\n\nEntryClass = {name}\n")
+        importlib.invalidate_caches()  # the directory is new since its parent was last looked into
         return getattr(importlib.import_module(f"{package}.model"), name)
 
     return make
+
+
+@pytest.fixture
+def glm(made):
+    """A declaration of a subclass of sglang's class for GLM's architecture, made up for the test."""
+    cls = made(SUBCLASS.format(module="glm4_moe", name=GLM, of=GLM), GLM)
+    return SglModel(architecture=GLM, cls=cls, version=">=0")
 
 
 def declare(monkeypatch, *declared: SglModel) -> None:
@@ -67,52 +69,41 @@ def declare(monkeypatch, *declared: SglModel) -> None:
     monkeypatch.setattr(models, "declared", lambda: list(declared))
 
 
-def glm53(**changes) -> SglModel:
-    """The plugin's declaration of GLM-5.3, with changes."""
-    from aklr.plugins.sglang.models.glm53.model import GlmMoeDsaForCausalLM
-
-    declaration = {"architecture": GLM, "cls": GlmMoeDsaForCausalLM, "version": "==1.0.0"}
-    return SglModel(**(declaration | changes))
-
-
 def resolved(architecture: str = GLM) -> type:
     """The class sglang builds a model of the architecture of, as its loader finds it."""
     return registry.ModelRegistry.resolve_model_cls([architecture])[0]
 
 
-def test_sglang_resolves_the_architecture_to_aklrs_class(logged):
-    from sglang.srt.models import glm4_moe
-
-    assert resolved() is glm4_moe.GlmMoeDsaForCausalLM
+def test_sglang_resolves_an_architecture_to_the_class_declared_for_it(monkeypatch, glm, logged):
+    theirs = resolved()
     others = {name: cls for name, cls in registry.ModelRegistry.models.items() if name != GLM}
+    declare(monkeypatch, glm)
     models.register()
-    ours = resolved()
-    assert f"{ours.__module__}:{ours.__name__}" == OURS
-    assert issubclass(ours, glm4_moe.GlmMoeDsaForCausalLM)
-    assert logged == [f"{OURS} serves {GLM}"]
+    assert resolved() is glm.cls and issubclass(glm.cls, theirs)
+    assert logged == [f"{glm.cls.__module__}:{GLM} serves {GLM}"]
     models.register()  # again: nothing changes
-    assert resolved() is ours
+    assert resolved() is glm.cls
     assert {name: cls for name, cls in registry.ModelRegistry.models.items() if name != GLM} == others
 
 
 @pytest.mark.parametrize("off", ["AKLR_PLUGIN", "AKLR_PLUGIN_SGLANG"])
-def test_switched_off_the_architecture_is_sglangs(monkeypatch, logged, off):
+def test_switched_off_the_architecture_is_sglangs(monkeypatch, glm, logged, off):
     theirs = resolved()
+    declare(monkeypatch, glm)
     monkeypatch.setenv(off, "0")
     models.register()
     assert resolved() is theirs and not logged
 
 
 def test_a_model_for_another_sglang_is_left_to_sglang_and_the_others_are_registered(
-    monkeypatch, logged, made
+    monkeypatch, made, glm, logged
 ):
-    theirs = resolved("DeepseekV3ForCausalLM")
-    name = "DeepseekV3ForCausalLM"
-    other = made(SUBCLASS.format(module="deepseek_v2", name=name, of=name), name)
-    declare(monkeypatch, glm53(architecture=name, cls=other, version="==0.0.1"), glm53())
+    theirs = resolved(DEEPSEEK)
+    other = made(SUBCLASS.format(module="deepseek_v2", name=DEEPSEEK, of=DEEPSEEK), DEEPSEEK)
+    declare(monkeypatch, SglModel(architecture=DEEPSEEK, cls=other, version="==0.0.1"), glm)
     models.register()
-    assert resolved(name) is theirs
-    assert f"{resolved().__module__}:{resolved().__name__}" == OURS
+    assert resolved(DEEPSEEK) is theirs
+    assert resolved() is glm.cls
     assert [" serves " in line for line in logged] == [False, True] and "is not ==0.0.1" in logged[0]
 
 
@@ -129,44 +120,46 @@ def test_a_model_for_another_sglang_is_left_to_sglang_and_the_others_are_registe
         # not a subclass of sglang's class for the architecture
         (
             "import torch\n\n\nclass DeepseekV3ForCausalLM(torch.nn.Module):\n    pass\n",
-            "DeepseekV3ForCausalLM",
-            "DeepseekV3ForCausalLM",
+            DEEPSEEK,
+            DEEPSEEK,
             "does not inherit sglang's <class 'sglang.srt.models.deepseek_v2.DeepseekV3ForCausalLM'>",
         ),
         # the class has another name than its architecture's, which sglang registers a class by
         (
-            SUBCLASS.format(module="deepseek_v2", name="Other", of="DeepseekV3ForCausalLM"),
+            SUBCLASS.format(module="deepseek_v2", name="Other", of=DEEPSEEK),
             "Other",
-            "DeepseekV3ForCausalLM",
+            DEEPSEEK,
             r"its EntryClass is to name the classes it declares.*\['DeepseekV3ForCausalLM'\]",
         ),
     ],
 )
 def test_what_fails_a_check_raises_and_nothing_is_registered(
-    monkeypatch, made, source, name, architecture, error
+    monkeypatch, made, glm, source, name, architecture, error
 ):
     other = made(source, name)
     before = dict(registry.ModelRegistry.models)
-    declare(monkeypatch, glm53(), glm53(architecture=architecture, cls=other))
+    declare(monkeypatch, glm, SglModel(architecture=architecture, cls=other, version=">=0"))
     with pytest.raises(ValueError, match=error):
         models.register()
     assert registry.ModelRegistry.models == before
 
 
-def test_an_architecture_two_classes_name_raises(monkeypatch, made):
+def test_an_architecture_two_classes_name_raises(monkeypatch, made, glm):
     other = made(SUBCLASS.format(module="glm4_moe", name=GLM, of=GLM), GLM)
     before = dict(registry.ModelRegistry.models)
-    declare(monkeypatch, glm53(), glm53(cls=other))
-    with pytest.raises(ValueError, match=f"{GLM} is named by {OURS} and {other.__module__}:{GLM}"):
+    declare(monkeypatch, glm, SglModel(architecture=GLM, cls=other, version=">=0"))
+    named = f"{GLM} is named by {glm.cls.__module__}:{GLM} and {other.__module__}:{GLM}"
+    with pytest.raises(ValueError, match=named):
         models.register()
     assert registry.ModelRegistry.models == before
 
 
-def test_an_architecture_another_plugin_has_registered_raises_and_names_the_way_to_choose():
+def test_an_architecture_another_plugin_has_registered_raises_and_names_the_way_to_choose(monkeypatch, glm):
     class Theirs(torch.nn.Module):
         pass
 
     registry.ModelRegistry.models[GLM] = Theirs
+    declare(monkeypatch, glm)
     with pytest.raises(ValueError, match=f"another plugin has a class for {GLM} too.*SGLANG_PLUGINS"):
         models.register()
     assert registry.ModelRegistry.models[GLM] is Theirs
@@ -187,140 +180,3 @@ def test_the_decorator_declares_the_class_and_leaves_it_as_it_is():
     assert models.sgl_model(architecture=GLM, version=">=0")(Made) is Made
     assert models._declared[-1] == SglModel(architecture=GLM, cls=Made, version=">=0")
     assert models._declared[-1] not in models.declared()  # not of a directory of the plugin
-
-
-def test_the_plugins_directories_declare_glm53():
-    assert models.declared() == [glm53()]
-
-
-def statements(cls: type) -> list[str]:
-    """The statements of the class's __init__, each written out on lines of its own: the same for the same
-    code, however it is broken into lines and commented.
-    """
-    function = ast.parse(textwrap.dedent(inspect.getsource(cls.__init__))).body[0]
-    return ast.unparse(function.body).splitlines()
-
-
-def parameters(cls: type) -> list[tuple[str, object, object]]:
-    return [(p.name, p.default, p.kind) for p in inspect.signature(cls.__init__).parameters.values()]
-
-
-# AKLR's class, sglang's class whose __init__ it copies, how the statements sglang's alone has begin, and
-# how those AKLR's alone has begin
-COPIES = [
-    (
-        "DeepseekV2DecoderLayer",
-        "DeepseekV2DecoderLayer",
-        ["super().__init__()", "self.mlp = DeepseekV2MoE("],
-        ["torch.nn.Module.__init__(self)", "moe_quant_config = ", "moe = next(", "self.mlp = moe("],
-    ),
-    (
-        "DeepseekV2Model",
-        "DeepseekV2Model",
-        [
-            "super().__init__()",
-            "self.layers, self.start_layer, self.end_layer = make_pp_layers(",  # a dict(...) written {...}
-            "self.next_full_attention_layer_id = dict(zip(",
-            "self.gemm_output_zero_allocator_size = get_dsv3_gemm_output_zero_allocator_size(",
-        ],
-        [
-            "torch.nn.Module.__init__(self)",
-            "self.layers, self.start_layer, self.end_layer = make_pp_layers(",
-            "self.next_full_attention_layer_id = dict(itertools.pairwise(",
-            "self.gemm_output_zero_allocator_size = deepseek_v2.get_dsv3_gemm_output_zero_allocator_size(",
-        ],
-    ),
-    (
-        "GlmMoeDsaForCausalLM",
-        "DeepseekV2ForCausalLM",
-        ["super().__init__()"],
-        ["torch.nn.Module.__init__(self)", "self._log_what_is_built("],
-    ),
-]
-
-
-@pytest.mark.parametrize(("ours", "theirs", "sglangs_alone", "aklrs_alone"), COPIES)
-def test_a_constructor_is_sglangs_but_for_the_class_it_builds(ours, theirs, sglangs_alone, aklrs_alone):
-    from sglang.srt.models import deepseek_v2
-
-    from aklr.plugins.sglang.models.glm53 import model
-
-    ours, theirs = getattr(model, ours), getattr(deepseek_v2, theirs)
-    assert issubclass(ours, theirs) and parameters(ours) == parameters(theirs)
-    differ = list(difflib.unified_diff(statements(theirs), statements(ours), n=0, lineterm=""))[2:]
-    for sign, begins in (("-", sglangs_alone), ("+", aklrs_alone)):
-        lines = [line[1:].strip() for line in differ if line.startswith(sign)]
-        assert len(lines) == len(begins)
-        assert all(line.startswith(begin) for line, begin in zip(lines, begins, strict=True)), lines
-
-
-GLM53_ROUTING = {
-    "scoring_func": "sigmoid",
-    "n_group": 1,
-    "topk_group": 1,
-    "norm_topk_prob": True,
-    "n_shared_experts": 1,
-}
-FP8 = {"is_checkpoint_fp8_serialized": True, "weight_block_size": [128, 128]}
-
-
-@pytest.mark.parametrize(
-    ("quantized", "routing", "fnuz", "reasons"),
-    [
-        (FP8, {}, True, []),
-        (None, {}, True, ["the weights are not fp8"]),
-        ({"is_checkpoint_fp8_serialized": True, "use_mxfp8": True}, {}, True, ["the weights are not fp8"]),
-        (
-            {"is_checkpoint_fp8_serialized": True, "weight_block_size": [1, 128]},
-            {},
-            True,
-            ["the weights' scales are for blocks of [1, 128], not [128, 128]"],
-        ),
-        (
-            {"is_checkpoint_fp8_serialized": True},
-            {},
-            True,
-            ["the weights' scales are for blocks of None, not [128, 128]"],
-        ),
-        (FP8, {}, False, ["the GPU's fp8 is not e4m3fnuz"]),
-        (
-            FP8,
-            {"n_group": 8, "topk_group": 4},
-            True,
-            ["the model's n_group is 8, not 1", "the model's topk_group is 4, not 1"],
-        ),
-    ],
-)
-def test_aklrs_fp8_moe_is_for_glm53s_routing_and_block_fp8_weights_on_a_gpu_of_e4m3fnuz(
-    monkeypatch, quantized, routing, fnuz, reasons
-):
-    from sglang.srt.layers.quantization.fp8 import Fp8Config
-
-    from aklr.plugins.sglang.models.glm53.layers.moe import layer
-
-    monkeypatch.setattr(layer, "is_fp8_fnuz", lambda: fnuz)
-    quant_config = None if quantized is None else Fp8Config(**quantized)
-    config = SimpleNamespace(**(GLM53_ROUTING | routing))
-    assert layer.AklrGlm53MoEFp8.config_disable_reasons(config, quant_config) == reasons
-
-
-@pytest.mark.parametrize(
-    ("takes_more", "rows", "reason"),
-    [(False, 4, None), (True, 4, "it passes more than hidden_states"), (False, 0, "it has no rows")],
-)
-def test_a_call_with_more_than_hidden_states_or_without_rows_is_sglangs(takes_more, rows, reason):
-    from aklr.plugins.sglang.models.glm53.layers.moe.layer import _call_disable_reason
-
-    assert _call_disable_reason(takes_more, rows) == reason
-
-
-def test_aklrs_moe_takes_what_sglangs_forward_takes():
-    from sglang.srt.models.deepseek_v2 import DeepseekV2MoE
-
-    from aklr.plugins.sglang.models.glm53.layers.moe.layer import AklrGlm53MoEFp8
-
-    def called_with(cls):
-        parameters = inspect.signature(cls.forward).parameters.values()
-        return [(p.name, p.default, p.kind) for p in parameters]
-
-    assert called_with(AklrGlm53MoEFp8) == called_with(DeepseekV2MoE)
