@@ -7,9 +7,20 @@ from typing import Any
 
 import torch
 
-from aklr.core.operator import FixedValue, Initializer, RangeValue, ScalarValue, TensorValue, Workload
+from aklr.core.operator import (
+    FixedValue,
+    Initializer,
+    RangeValue,
+    ScalarValue,
+    Tensor,
+    TensorValue,
+    Workload,
+)
 
 PADDING = 256  # the bytes vLLM leaves after each row of an fp8 weight on ROCm
+# The standard deviation each drawn tensor of the 16-bit GEMM has. Activations N(0, 1) and weights
+# N(0, 0.02), as the fp8 GEMMs'.
+STDS_16 = {"A": 1.0, "B": 0.02, "bias": 1.0}
 
 
 def shuffle(w: torch.Tensor) -> torch.Tensor:
@@ -76,6 +87,37 @@ class GemmA8W8BlockscaleInitializer(Initializer):
             if wq.shape[1] * wq.element_size() % 512 == 0:
                 padded = torch.nn.functional.pad(wq, (0, PADDING))[:, :-PADDING]  # as vLLM writes it
                 groups.append(inputs | {"WQ": padded})
+        return groups
+
+
+class GemmA16W16Initializer(Initializer):
+    """One group at each point the workload is made at (_sizes). A, B and bias are drawn (STDS_16) and out
+    is a buffer of zeros, each in the dtype the workload passes it; a tensor the workload does not pass is
+    None; a scalar is as the workload has it. The workload must write every input.
+    """
+
+    def generate(self, workload: Workload, seed: int) -> list[dict[str, Any]]:
+        unwritten = sorted(set(self.definition.inputs) - set(workload.inputs))
+        if unwritten:
+            raise ValueError(f"a workload of {workload.operator} must write every input: {unwritten} are not")
+        generator = torch.Generator(device=torch.get_default_device()).manual_seed(seed)
+        groups = []
+        for sizes in _sizes(workload):
+            group: dict[str, Any] = {}
+            for name, arg in self.definition.inputs.items():  # in its order, so a seed draws the same
+                value = workload.inputs[name]
+                if isinstance(value, ScalarValue):
+                    group[name] = value.value
+                elif isinstance(arg, Tensor) and isinstance(value, TensorValue) and value.dtype is not None:
+                    shape = [sizes[axis.name] for axis in arg.shape]
+                    if name in STDS_16:
+                        drawn = torch.randn(shape, generator=generator) * STDS_16[name]
+                        group[name] = drawn.to(value.dtype)
+                    else:
+                        group[name] = torch.zeros(shape, dtype=value.dtype)
+                else:
+                    group[name] = None
+            groups.append(group)
         return groups
 
 

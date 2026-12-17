@@ -66,3 +66,28 @@ class GemmA8W8BlockscaleReference(Reference):
         split_k: int | None = None,
     ) -> torch.Tensor:
         return scaled_gemm(XQ, WQ, x_scale, w_scale, dtype)
+
+
+class GemmA16W16Reference(Reference):
+    """A @ B.T + bias in float32, then in out's dtype; written into out where one is given, which is
+    then what it returns. The scales are None, by the operator's supports.
+    """
+
+    criteria = CRITERIA
+
+    def run(
+        self,
+        A: torch.Tensor,
+        B: torch.Tensor,
+        bias: torch.Tensor | None = None,
+        otype: torch.dtype | None = None,
+        scale_a: torch.Tensor | None = None,
+        scale_b: torch.Tensor | None = None,
+        scale_c: torch.Tensor | None = None,
+        out: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        result = A.float() @ B.float().T
+        if bias is not None:
+            result += bias.float()
+        result = result.to(A.dtype if otype is None else otype)
+        return result if out is None else out.copy_(result)

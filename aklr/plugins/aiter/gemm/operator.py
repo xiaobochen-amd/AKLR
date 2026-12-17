@@ -7,19 +7,27 @@ import torch
 
 from aklr.core.operator import Axis, Definition, Operator, Scalar, Tensor
 from aklr.plugins.aiter import aiter_op
-from aklr.plugins.aiter.gemm.baseline import GemmA8W8BlockscaleBaseline, GemmA8W8BlockscaleBpreshuffleBaseline
+from aklr.plugins.aiter.gemm.baseline import (
+    GemmA8W8BlockscaleBaseline,
+    GemmA8W8BlockscaleBpreshuffleBaseline,
+    GemmA16W16Baseline,
+)
 from aklr.plugins.aiter.gemm.initializer import (
     GemmA8W8BlockscaleBpreshuffleInitializer,
     GemmA8W8BlockscaleInitializer,
+    GemmA16W16Initializer,
 )
 from aklr.plugins.aiter.gemm.reference import (
     GemmA8W8BlockscaleBpreshuffleReference,
     GemmA8W8BlockscaleReference,
+    GemmA16W16Reference,
 )
 
 FP8 = (torch.float8_e4m3fn, torch.float8_e4m3fnuz)
 SCALE = (torch.float32, torch.float8_e8m0fnu)
 OUT = (torch.bfloat16, torch.float16)
+F16 = OUT  # the 16-bit dtypes: of the 16-bit GEMM's operands too
+SCALED = ("scale_a", "scale_b", "scale_c")  # the 16-bit GEMM's inputs that only a scaled GEMM passes
 
 m = Axis(name="m", description="tokens")
 n = Axis(name="n", description="output columns")
@@ -154,6 +162,80 @@ class GemmA8W8Blockscale(Operator):
         return _out(call)
 
 
+@aiter_op(target="gemm_a16w16", op_version=1, version=">=0.1.30")
+class GemmA16W16(Operator):
+    """aiter's 16-bit GEMM, the one tgemm.mm calls, on operands of one dtype."""
+
+    name = "aiter.gemm_a16w16@1"
+    requires = {"aiter": ">=0.1.30"}
+    definition = Definition(
+        description=(
+            "out = A @ B.T + bias, every tensor of one 16-bit dtype and contiguous. aiter's function takes"
+            " more, which is left to aiter (supports): A of more than two dimensions, a B aiter marks as"
+            " shuffled, scales, and an otype other than the operands' dtype"
+        ),
+        inputs={
+            "A": Tensor(shape=(m, k), dtypes=F16, description="activations"),
+            "B": Tensor(shape=(n, k), dtypes=F16, description="weights, row-major"),
+            "bias": Tensor(shape=(n,), dtypes=F16, description="added to every row", optional=True),
+            "otype": Scalar(
+                type=torch.dtype,
+                values=F16,
+                description="dtype of out; None is A's dtype",
+                optional=True,
+                default=None,
+            ),
+            **{
+                name: Tensor(
+                    shape=(),
+                    dtypes=(torch.float32,),
+                    description="a scale of a whole tensor, of aiter's scaled GEMM; not taken here",
+                    optional=True,
+                )
+                for name in SCALED
+            },
+            "out": Tensor(
+                shape=(m, n),
+                dtypes=F16,
+                description="where the result is written; None for a new tensor",
+                optional=True,
+                mutable=True,
+            ),
+        },
+        outputs={
+            "out": Tensor(
+                shape=(m, n),
+                dtypes=F16,
+                description="A @ B.T + bias: the out given, where one is",
+                mutable=True,
+            )
+        },
+    )
+
+    reference = GemmA16W16Reference
+    baseline = GemmA16W16Baseline
+    initializer = GemmA16W16Initializer
+
+    @classmethod
+    def supports(cls, call: dict[str, Any]) -> bool:
+        """Also what the Definition cannot say: no scale, a B that aiter has not marked as shuffled, and
+        every tensor contiguous and of A's dtype, which otype is too where it is given.
+        """
+        if not super().supports(call):
+            return False
+        if any(call[name] is not None for name in SCALED) or getattr(call["B"], "is_shuffled", False):
+            return False
+        dtype = call["A"].dtype
+        tensors = [call[name] for name in ("A", "B", "bias", "out") if call[name] is not None]
+        return call["otype"] in (None, dtype) and all(t.dtype == dtype and t.is_contiguous() for t in tensors)
+
+    @classmethod
+    def infer_outputs(cls, call: dict[str, Any]) -> dict[str, torch.Tensor]:
+        """out on the meta device: A's rows by B's, in A's dtype."""
+        a, b = call["A"], call["B"]
+        return {"out": torch.empty(a.shape[0], b.shape[0], dtype=a.dtype, device="meta")}
+
+
 def _out(call: dict[str, Any]) -> dict[str, torch.Tensor]:
-    """out of either gemm, on the meta device: XQ's rows by WQ's, in dtype."""
+    """out of either fp8 gemm, on the meta device: XQ's rows by WQ's, in dtype."""
     return {"out": torch.empty(call["XQ"].shape[0], call["WQ"].shape[0], dtype=call["dtype"], device="meta")}
