@@ -2,7 +2,7 @@
 
 CI 检查每个 PR，并在合入之后评测 kernel、写回结果文件。
 
-现在实现了 lint 和改动检查。其余部分是已经定下来的方案，还没有实现，每一节的标题里都标明了。
+现在实现了 lint、改动检查和静态检查。其余部分是已经定下来的方案，还没有实现，每一节的标题里都标明了。
 
 ## 1 总览
 
@@ -33,8 +33,8 @@ flowchart TB
 
 | 什么时候 | 运行什么 | 现在有没有 |
 |---|---|---|
-| 每个 PR | lint、改动检查 | 有 |
-| 每个 PR | 静态检查、tests | 没有 |
+| 每个 PR | lint、改动检查、静态检查 | 有 |
+| 每个 PR | tests | 没有 |
 | PR 打了标签 `ci:eval` | 评测 | 没有 |
 | PR 打了标签 `ci:e2e` | 端到端 | 没有 |
 | 合入之后 | 评测，机器人写回结果文件 | 没有 |
@@ -46,7 +46,7 @@ flowchart TB
 
 ## 2 lint（已实现）
 
-每个 PR 和每次推送到 main 时运行，定义在 `.github/workflows/lint.yaml`。它运行 `pre-commit run --all-files`。
+每个 PR 和每次推送到 main 时运行。它是 `.github/workflows/ci.yaml` 里的 `lint`，运行 `pre-commit run --all-files`。
 
 本地怎么运行同样的检查，见 [code_style.md](code_style.md) 第 1 节。检查哪些内容，见它的第 2 节。
 
@@ -69,11 +69,26 @@ workflow 和脚本用的都是目标分支上的那一份，不用 PR 自己带�
 git diff --name-only --no-renames main...HEAD | python3 .github/scripts/check_changes.py
 ```
 
-## 4 静态检查和 tests（未实现）
+## 4 静态检查和 tests
 
-**静态检查**运行评测的 `static_check`：只检查 kernel 的源码，不需要 GPU。规则见 [../aklr/evaluation/TASK_LIST.md](../aklr/evaluation/TASK_LIST.md)。
+### 4.1 静态检查（已实现）
 
-**tests** 测框架，见 [../tests/README.md](../tests/README.md)。每个 PR 都运行，在有 GPU 的机器上运行，镜像是 `stack.json` 的 `aiter_image`。tests 要在 GPU 上运行，是因为框架选择 kernel 和评测 kernel 都要用到真实的 GPU。在没有 GPU 的机器上，这部分测试会被跳过，就测不到了。
+静态检查运行评测的 `static_check`：只检查 kernel 的源码，不运行 kernel，不需要 GPU。规则见 [../aklr/evaluation/TASK_LIST.md](../aklr/evaluation/TASK_LIST.md)。
+
+它是 `.github/workflows/ci.yaml` 里的 `static-check`，lint 通过之后运行。每次都检查仓库里的全部 kernel。它在 GitHub 提供的机器上运行，环境里只安装了 CPU 版的 torch 和 AKLR，没有安装 aiter、SGLang 和 vLLM。
+
+评测的命令只给出每个 kernel 的结果，不判断 CI 是否通过。所以分两步运行：
+
+```bash
+python3 -m aklr evaluate --tasks static_check --out <目录>
+python3 .github/scripts/failed_tasks.py <目录>
+```
+
+第二步读取第一步写在 `<目录>` 里的结果。有 kernel 没有通过时，它报错，并列出是哪些 kernel，以及没有通过的原因。
+
+### 4.2 tests（未实现）
+
+tests 测框架，见 [../tests/README.md](../tests/README.md)。每个 PR 都运行，在有 GPU 的机器上运行，镜像是 `stack.json` 的 `aiter_image`。tests 要在 GPU 上运行，是因为框架选择 kernel 和评测 kernel 都要用到真实的 GPU。在没有 GPU 的机器上，这部分测试会被跳过，就测不到了。
 
 ## 5 评测（未实现）
 
