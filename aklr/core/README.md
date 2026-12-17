@@ -264,6 +264,14 @@ class Sum(Operator):
 
    完整的例子见 `tests/fake_op/kernels.py` 里的 `ASM_SOURCE`。
 
+   手里只有编译好的二进制（`.co`、`.hsaco`）时，先把它转成汇编文本：
+
+   ```bash
+   python3 scripts/code_object_to_asm.py <二进制文件> kernel.s
+   ```
+
+   这个脚本会把转出来的汇编重新汇编一遍，与原来的二进制逐字节比较。两者相同才写出 `kernel.s`，否则报错并说明原因。
+
 2. **入口**：汇编自己不能启动，所以入口是 `.py` 文件里的一个顶层函数。它的参数在算子的输入之后还有一个 `launch`，只能按名字传。`launch` 由 AKLR 在调用入口时传入。入口把算子的输入拼成汇编需要的参数区，再用 `launch` 启动汇编里的 kernel。一次调用里可以启动几个 kernel，每调用一次 `launch` 启动一个：
 
    ```python
