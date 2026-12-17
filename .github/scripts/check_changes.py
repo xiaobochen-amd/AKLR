@@ -4,12 +4,13 @@
 """Tell a reviewer that a pull request changes the framework or a result file.
 
 A pull request that adds an operator, a model or a kernel changes files of ALLOWED alone. Every other file
-is the framework's. A result file is written by CI alone.
+is the framework's. A result file is written by CI alone. A symlink or a submodule is told as well: one named
+results would have the runtime read result files kept under another name.
 
 The check only tells. It fails so that a reviewer sees it, and whether the changes are meant is the
 reviewer's to say. docs/ci.md tells where it runs.
 
-Usage: git diff --name-only --no-renames main...HEAD | python3 .github/scripts/check_changes.py
+Usage: git diff --raw --no-renames main...HEAD | python3 .github/scripts/check_changes.py
 """
 
 import re
@@ -29,6 +30,7 @@ ALLOWED = (
     "aklr/plugins/*/PLUGIN_LIST.md",
 )
 RESULTS_DIRECTORY = "results"
+LINK_MODES = ("120000", "160000")  # git's modes of a symlink and of a submodule
 
 
 def _as_regex(pattern: str) -> re.Pattern[str]:
@@ -57,35 +59,61 @@ def is_result(path: str) -> bool:
     return RESULTS_DIRECTORY in path.split("/")[:-1]
 
 
-def main(paths: list[str]) -> int:
+def changed_files(raw: list[str]) -> dict[str, str]:
+    """Read the lines of `git diff --raw --no-renames`.
+
+    Args:
+        raw: The lines, each `:<mode before> <mode after> <hash before> <hash after> <status>`, a tab, and
+            the file.
+
+    Returns:
+        The mode after the change of each file changed. A file renamed is there by both of its names.
+
+    Raises:
+        ValueError: A line is not of that form.
+    """
+    modes = {}
+    for line in raw:
+        described, _, path = line.partition("\t")
+        fields = described.split()
+        if not line.startswith(":") or len(fields) != 5 or not path:
+            raise ValueError(f"not a line of git diff --raw --no-renames: {line!r}")
+        modes[path] = fields[1]
+    return modes
+
+
+def main(raw: list[str]) -> int:
     """Write what a reviewer has to look at, as Markdown: a GitHub job shows it as its summary.
 
     Args:
-        paths: The files the pull request changes. A file renamed is given by both of its names.
+        raw: The lines of `git diff --raw --no-renames` between the base branch and the pull request.
 
     Returns:
-        The process exit code: 1 if a file of the framework or a result file is changed, else 0.
+        The process exit code: 1 if there is something for a reviewer to look at, else 0.
     """
-    framework = sorted({path for path in paths if not is_allowed(path)})
-    results = sorted({path for path in paths if is_allowed(path) and is_result(path)})
-    if not framework and not results:
-        sys.stdout.write(
-            "Change check: the pull request changes no file of the framework and no result file.\n"
-        )
+    modes = changed_files(raw)
+    told = {
+        "Outside the directories of operators and of models, so the framework's:": [
+            path for path in modes if not is_allowed(path)
+        ],
+        "Result files, which only CI writes:": [
+            path for path in modes if is_allowed(path) and is_result(path)
+        ],
+        "Symlinks and submodules, which can stand for a results directory kept under another name:": [
+            path for path, mode in modes.items() if mode in LINK_MODES
+        ],
+    }
+    if not any(told.values()):
+        sys.stdout.write("Change check: nothing for a reviewer to look at.\n")
         return 0
     lines = ["### Change check: a reviewer has to look at these files", ""]
-    if framework:
-        lines += ["Outside the directories of operators and of models, so the framework's:", ""]
-        lines += [f"- `{path}`" for path in framework]
-        lines.append("")
-    if results:
-        lines += ["Result files, which only CI writes:", ""]
-        lines += [f"- `{path}`" for path in results]
-        lines.append("")
+    for what, paths in told.items():
+        if paths:
+            lines += [what, "", *(f"- `{path}`" for path in sorted(paths)), ""]
     lines.append("The check only tells. Whether these changes are meant is the reviewer's to say.")
     sys.stdout.write("\n".join(lines) + "\n")
     return 1
 
 
 if __name__ == "__main__":
-    sys.exit(main([line.strip() for line in sys.stdin if line.strip()]))
+    sys.exit(main([line.rstrip("\n") for line in sys.stdin if line.strip()]))

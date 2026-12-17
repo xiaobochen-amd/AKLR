@@ -26,5 +26,5 @@ jobs:
       - name: check the files the pull request changes
         shell: bash  # with pipefail: the step fails when the script does
         run: |
-          git -c core.quotepath=off diff --name-only --no-renames HEAD...FETCH_HEAD > "$RUNNER_TEMP/changed"
+          git -c core.quotepath=off diff --raw --no-renames HEAD...FETCH_HEAD > "$RUNNER_TEMP/changed"
           python3 .github/scripts/check_changes.py < "$RUNNER_TEMP/changed" | tee -a "$GITHUB_STEP_SUMMARY"

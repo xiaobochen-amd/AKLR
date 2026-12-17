@@ -56,17 +56,18 @@ flowchart TB
 
 它只是提醒 reviewer：这个 PR 动了一般不该动的文件，需要留意。现阶段它不拦合入，改动该不该有，由 reviewer 判断。以后可能改成拦合入。
 
-它检查 PR 改了哪些文件，也就是 PR 页面上 “Files changed” 里的文件。PR 改了下面两类文件时，它报错，并列出改了哪些文件：
+它检查 PR 改了哪些文件，也就是 PR 页面上 “Files changed” 里的文件。PR 改了下面三类文件时，它报错，并列出改了哪些文件：
 
 - 框架。脚本开头的 `ALLOWED` 列出了 PR 可以改的位置：各个模块里的算子目录和模型目录，以及各个 `PLUGIN_LIST.md`。不在这个列表里的文件都算框架。在 `aklr/plugins/` 下新建的模块目录不在列表里，所以也会被列出来。
 - 结果文件：算子目录或模型目录里 `results/` 下的文件。
+- symlink（指向另一个文件或目录的链接）和 submodule，不管在哪个目录。一个名叫 `results` 的 symlink 可以指向别的目录，运行时就会把那个目录里的文件当成结果文件读取。
 
 workflow 和脚本用的都是目标分支上的那一份，不用 PR 自己带的。这样 PR 不能通过修改它们来关掉提醒。
 
 在本地运行同样的检查：
 
 ```bash
-git diff --name-only --no-renames main...HEAD | python3 .github/scripts/check_changes.py
+git diff --raw --no-renames main...HEAD | python3 .github/scripts/check_changes.py
 ```
 
 ## 4 静态检查和 tests
