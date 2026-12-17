@@ -12,7 +12,8 @@ from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
 from aklr.core.operator import Operator, Workload
 
-LANGUAGES = ("triton", "flydsl", "hip")  # each also what its kernels must name a version of in requires
+# each also what its kernels must name a version of in requires
+LANGUAGES = ("triton", "flydsl", "hip", "asm")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -70,16 +71,7 @@ class Kernel:
                 SpecifierSet(specifier)
             except InvalidSpecifier:
                 raise ValueError(f"requires {name}: {specifier!r} is not a version specifier") from None
-        file, _, function = kernel.entry.partition("::")
-        if file not in kernel.sources or not function.isidentifier():
-            raise ValueError(f"entry {kernel.entry!r} is not file::function of a file among the sources")
-        if kernel.language == "hip" and not file.endswith(".hip"):
-            raise ValueError(
-                f"entry {kernel.entry!r} is not in a .hip file: a hip kernel's others are headers"
-            )
-        for path in map(PurePosixPath, kernel.sources):
-            if path.is_absolute() or ".." in path.parts:
-                raise ValueError(f"source {path} is outside the kernel")
+        _check_sources(kernel)
         return kernel
 
     def to_json(self) -> dict[str, Any]:
@@ -101,3 +93,22 @@ class Kernel:
         """
         code = json.dumps([self.language, self.requires, self.entry, self.sources], sort_keys=True)
         return hashlib.sha256(code.encode()).hexdigest()
+
+
+def _check_sources(kernel: Kernel) -> None:
+    """Raises unless the entry is file::function of a file among the sources, of the kind its language
+    builds from, and every source is within the kernel.
+    """
+    file, _, function = kernel.entry.partition("::")
+    if file not in kernel.sources or not function.isidentifier():
+        raise ValueError(f"entry {kernel.entry!r} is not file::function of a file among the sources")
+    if kernel.language == "hip" and not file.endswith(".hip"):
+        raise ValueError(f"entry {kernel.entry!r} is not in a .hip file: a hip kernel's others are headers")
+    if kernel.language == "asm":
+        if not file.endswith(".py"):
+            raise ValueError(f"entry {kernel.entry!r} is not in a .py file, which launches the assembly")
+        if not any(path.endswith(".s") for path in kernel.sources):
+            raise ValueError("an asm kernel with no .s file among its sources")
+    for path in map(PurePosixPath, kernel.sources):
+        if path.is_absolute() or ".." in path.parts:
+            raise ValueError(f"source {path} is outside the kernel")

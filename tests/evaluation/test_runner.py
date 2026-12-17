@@ -21,6 +21,7 @@ from aklr.evaluation.tasks import TASKS
 from tests.fake_op.kernels import (
     DIST_SOURCE,
     HEAD,
+    asm_kernel_file,
     call,
     dist_workload,
     hip_kernel_file,
@@ -28,7 +29,7 @@ from tests.fake_op.kernels import (
     workload,
     write,
 )
-from tests.machine import in_processes, needs_gpu, needs_gpus, needs_hip
+from tests.machine import in_processes, needs_asm, needs_gpu, needs_gpus, needs_hip
 
 ROWS = 2**20  # 32 MB an input: a timing rotates through 16 copies of them, not through millions
 STATIC = [TASKS["static_check"]]  # needs no GPU
@@ -66,6 +67,23 @@ def test_kernels_go_through_the_tasks_and_the_runtime_uses_the_one_that_qualifie
 @needs_hip
 def test_a_hip_kernel_goes_through_the_tasks_and_the_runtime_uses_it(operator):
     write(operator, "000000b1", hip_kernel_file([workload(ROWS)]), results=None)
+    paths = kernel_files([directory(operator)], device_arch=None)
+    devices = [torch.cuda.current_device()]
+    (results,) = evaluate(paths, list(TASKS.values()), devices, seed=0, repeats=1)
+    assert [task.task for task in results.results[0].tasks] == list(TASKS)
+    assert qualified(results.results[0])
+
+    write_results(results, directory(operator) / "results" / results.arch)
+    a, b = call(ROWS)
+    choice = select(operator, (a, b), {})
+    assert choice.kernel.id == "000000b1"
+    assert torch.equal(choice.run(a, b, negate=True), -(a + b))
+
+
+@needs_gpu
+@needs_asm
+def test_an_asm_kernel_goes_through_the_tasks_and_the_runtime_uses_it(operator):
+    write(operator, "000000b1", asm_kernel_file([workload(ROWS)]), results=None)
     paths = kernel_files([directory(operator)], device_arch=None)
     devices = [torch.cuda.current_device()]
     (results,) = evaluate(paths, list(TASKS.values()), devices, seed=0, repeats=1)

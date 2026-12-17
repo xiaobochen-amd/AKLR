@@ -48,6 +48,92 @@ at::Tensor run(const at::Tensor& a, const at::Tensor& b, bool negate) {
 """
     + HIP_REGISTRATION
 )
+# The same in assembly, for gfx000, which asm_kernel_file makes this machine's GPU. A workgroup is 256
+# threads, each an element. ASM_ENTRY packs the arguments as it reads them: a, b and y at 0, 8 and 16,
+# sign at 24, the number of elements at 28.
+ASM_SOURCE = """
+    .amdgcn_target "amdgcn-amd-amdhsa--gfx000"
+    .amdhsa_code_object_version 6
+    .text
+    .protected sum
+    .globl sum
+    .p2align 8
+    .type sum,@function
+sum:
+    s_load_dwordx2 s[4:5], s[0:1], 0x18
+    s_lshl_b32 s2, s2, 8
+    v_add_u32_e32 v0, s2, v0
+    s_waitcnt lgkmcnt(0)
+    v_cmp_gt_i32_e32 vcc, s5, v0
+    s_and_saveexec_b64 s[2:3], vcc
+    s_cbranch_execz done
+    s_load_dwordx4 s[8:11], s[0:1], 0x0
+    s_load_dwordx2 s[2:3], s[0:1], 0x10
+    v_ashrrev_i32_e32 v1, 31, v0
+    v_lshlrev_b64 v[0:1], 2, v[0:1]
+    s_waitcnt lgkmcnt(0)
+    v_lshl_add_u64 v[2:3], s[8:9], 0, v[0:1]
+    v_lshl_add_u64 v[4:5], s[10:11], 0, v[0:1]
+    global_load_dword v6, v[2:3], off
+    global_load_dword v7, v[4:5], off
+    v_lshl_add_u64 v[0:1], s[2:3], 0, v[0:1]
+    s_waitcnt vmcnt(0)
+    v_add_f32_e32 v2, v6, v7
+    v_mul_f32_e32 v2, s4, v2
+    global_store_dword v[0:1], v2, off
+done:
+    s_endpgm
+end:
+    .size sum, end-sum
+
+    .rodata
+    .p2align 6
+    .amdhsa_kernel sum
+        .amdhsa_kernarg_size 32
+        .amdhsa_user_sgpr_count 2
+        .amdhsa_user_sgpr_kernarg_segment_ptr 1
+        .amdhsa_system_sgpr_workgroup_id_x 1
+        .amdhsa_next_free_vgpr 8
+        .amdhsa_next_free_sgpr 12
+        .amdhsa_accum_offset 8
+    .end_amdhsa_kernel
+
+    .amdgpu_metadata
+---
+amdhsa.kernels:
+  - .args:
+      - {.offset: 0, .size: 8, .value_kind: global_buffer, .address_space: global}
+      - {.offset: 8, .size: 8, .value_kind: global_buffer, .address_space: global}
+      - {.offset: 16, .size: 8, .value_kind: global_buffer, .address_space: global}
+      - {.offset: 24, .size: 4, .value_kind: by_value}
+      - {.offset: 28, .size: 4, .value_kind: by_value}
+    .group_segment_fixed_size: 0
+    .kernarg_segment_align: 8
+    .kernarg_segment_size: 32
+    .max_flat_workgroup_size: 256
+    .name: sum
+    .private_segment_fixed_size: 0
+    .sgpr_count: 18
+    .symbol: sum.kd
+    .vgpr_count: 8
+    .wavefront_size: 64
+amdhsa.target: amdgcn-amd-amdhsa--gfx000
+amdhsa.version: [1, 2]
+...
+    .end_amdgpu_metadata
+"""
+ASM_ENTRY = """import struct
+
+import torch
+
+
+def run(a, b, negate=False, *, launch):
+    y = torch.empty_like(a)
+    n = a.numel()
+    arguments = struct.pack("<QQQfi", a.data_ptr(), b.data_ptr(), y.data_ptr(), -1.0 if negate else 1.0, n)
+    launch("sum", [(n + 255) // 256], [256], arguments)
+    return y
+"""
 # a kernel of AllSum, the operator several GPUs compute, that is right
 DIST_SOURCE = (
     "import torch.distributed as dist\n\n\n"
@@ -95,6 +181,13 @@ def hip_kernel_file(workloads: list[dict], source: str = HIP_SOURCE) -> dict:
     """A hip kernel file's JSON, as kernel_file's."""
     hip = {"language": "hip", "requires": {"hip": ">=0"}, "entry": "kernel.hip::run"}
     return kernel_file(workloads) | hip | {"sources": {"kernel.hip": source}}
+
+
+def asm_kernel_file(workloads: list[dict], entry: str = ASM_ENTRY, source: str = ASM_SOURCE) -> dict:
+    """An asm kernel file's JSON, as kernel_file's: source, with gfx000 made this machine's GPU, and entry."""
+    asm = {"language": "asm", "requires": {"asm": ">=0"}, "entry": "entry.py::run"}
+    sources = {"kernel.s": source.replace("gfx000", here()), "entry.py": entry}
+    return kernel_file(workloads) | asm | {"sources": sources}
 
 
 def results_file(operator: type[Operator], kernel_id: str, kernel: dict, speedups: list[float]) -> dict:

@@ -21,7 +21,7 @@ kernel 的源码违反下面任何一条，就不通过。
 Python 源码：
 
 1. 源码能被解析。
-2. 入口是文件顶层的一个函数，参数的名字和顺序与算子的输入一致。
+2. 入口是文件顶层的一个函数，参数的名字和顺序与算子的输入一致。`asm` 的 kernel 在这些参数之后还有一个只能按名字传的 `launch`。
 3. 不 import `aklr`、`aiter`、`sglang`、`vllm`。
 4. 不影响整个进程：
    - 不使用 `global` 和 `nonlocal`。
@@ -31,6 +31,14 @@ Python 源码：
 HIP 源码：
 
 5. 只在入口所在的文件里注册一次算子，写法是 `TORCH_LIBRARY_EXPAND(TORCH_EXTENSION_NAME, m)`。
+
+汇编源码，也就是 `asm` 的 kernel 的 `.s` 文件：
+
+6. 每个文件用 `.amdgcn_target` 写明 GPU 架构，并且与 kernel 的 `arch` 一致。
+7. 不读取别的文件：不使用 `.incbin` 和 `.include`。
+8. 代码写成指令，不写成数据：不使用 `.byte`、`.long`、`.quad`、`.ascii`、`.fill` 这一类写入数据的指示。这样 kernel 文件里放的是能读的汇编，而不是换了写法的二进制。
+
+   例外只有一条指令：`v_mfma_scale_f32_16x16x128_f8f6f4`。ROCm 的汇编器写不出它的全部内容，所以它可以写成 `.long`，并在同一行的注释里写出这条指令。`static_check` 会核对这几个数字确实是这条指令的编码。
 
 ### 1.2 correctness
 

@@ -10,10 +10,13 @@ from aklr.core.operator import Operator
 from aklr.evaluation.runner import evaluate_kernel
 from aklr.evaluation.tasks import TASKS
 from tests.fake_op.kernels import (
+    ASM_ENTRY,
+    ASM_SOURCE,
     HEAD,
     HIP_REGISTRATION,
     HIP_SOURCE,
     SOURCE,
+    asm_kernel_file,
     hip_kernel_file,
     kernel_file,
     workload,
@@ -62,6 +65,35 @@ HIP_REJECTED = {  # what it says of a hip kernel -> the kernel
         HIP_REGISTRATION, "// TORCH_LIBRARY_EXPAND(TORCH_EXTENSION_NAME, m)\n"
     ),
 }
+ASM_ENTRY_REJECTED = {  # what it says of an asm kernel's entry -> the entry
+    "the operator's inputs, then launch": ASM_ENTRY.replace(", *, launch):", "):"),
+    "must take launch keyword-only": ASM_ENTRY.replace(", *, launch):", ", launch=None):"),
+}
+
+
+MFMA_SCALE = "v_mfma_scale_f32_16x16x128_f8f6f4"  # an instruction that may be written as its words
+
+
+def asm_with(lines: str) -> str:
+    """The made-up kernel's assembly, with lines put before its last instruction."""
+    return ASM_SOURCE.replace("    s_endpgm\n", lines + "    s_endpgm\n")
+
+
+ASM_PASSED = [  # assembly that static_check has nothing against
+    ASM_SOURCE,
+    asm_with(f"    .long 0xD3AC6000, 0x000391CC, 0xD3AD8C00, 0x84021148  ; {MFMA_SCALE} a[0:3]\n"),
+    asm_with("    ; .long 1\n    /* .incbin */  // .byte 2\n"),  # in comments, where they do nothing
+]
+ASM_REJECTED = {  # what it says of an asm kernel's assembly -> the assembly
+    "is for gfx9999, the kernel for": ASM_SOURCE.replace("gfx000", "gfx9999"),
+    "names no target": ASM_SOURCE.replace("    .amdgcn_target", "    ; .amdgcn_target"),
+    ".long writes data": asm_with("    .long 0xBF810000\n"),
+    ".long writes data, not instructions: only v_mfma": asm_with("    .long 0xBF810000  ; s_endpgm\n"),
+    ".long writes data, not instructions": asm_with(f"    .long 0xBF810000, 0, 0, 0  ; {MFMA_SCALE}\n"),
+    ".byte writes data": asm_with("data: .byte 1, 2, 3\n"),
+    ".incbin reads another file": asm_with('    .incbin "kernel.co"\n'),
+    ".include reads another file": asm_with('    .include "other.s"\n'),
+}
 
 
 def test_static_check_fails_a_kernel_by_its_sources_alone(operator):
@@ -79,6 +111,24 @@ def test_static_check_fails_a_hip_kernel_that_registers_ops_otherwise_than_once_
     (right,), *rejected = results("static_check", operator, kernels)
     assert right.passed
     for (result,), said in zip(rejected, HIP_REJECTED, strict=True):
+        assert not result.passed
+        assert said in result.reason
+
+
+def test_static_check_fails_an_asm_kernel_whose_entry_does_not_take_launch_after_the_inputs(operator):
+    kernels = [asm_kernel_file([workload(4)], entry) for entry in (ASM_ENTRY, *ASM_ENTRY_REJECTED.values())]
+    (right,), *rejected = results("static_check", operator, kernels)
+    assert right.passed
+    for (result,), said in zip(rejected, ASM_ENTRY_REJECTED, strict=True):
+        assert not result.passed
+        assert said in result.reason
+
+
+def test_static_check_fails_assembly_for_another_arch_or_that_reads_a_file_or_is_written_as_data(operator):
+    passed = [asm_kernel_file([workload(4)], source=source) for source in ASM_PASSED]
+    assert all(result.passed for (result,) in results("static_check", operator, passed))
+    rejected = [asm_kernel_file([workload(4)], source=source) for source in ASM_REJECTED.values()]
+    for (result,), said in zip(results("static_check", operator, rejected), ASM_REJECTED, strict=True):
         assert not result.passed
         assert said in result.reason
 

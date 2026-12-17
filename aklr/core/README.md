@@ -7,7 +7,7 @@ core 定义算子、kernel、结果文件是什么，并在运行时为每一次
 | 文件或目录 | 内容 |
 |---|---|
 | `operator/` | 算子：接口、Reference、Baseline、Initializer、判据、workload |
-| `kernel/` | kernel：读取和检查 kernel 文件，编译，结果文件，合格的判断 |
+| `kernel/` | kernel：读取和检查 kernel 文件，编译和加载，结果文件，合格的判断 |
 | `runtime/` | 运行时：为每一次调用选择 kernel |
 | `platform/` | 本机的信息：GPU 的架构和型号，安装的库的版本，环境变量开关 |
 | `logger.py` | 日志 |
@@ -174,9 +174,9 @@ class Sum(Operator):
 | `authors` | 作者的 GitHub 用户名。kernel 出了问题时找他们 | 列表，可以为空 |
 | `arch` | GPU 架构，例如 `gfx950` | 与所在目录 `impls/<架构>/` 一致 |
 | `workloads` | 这个 kernel 支持的 workload，见 3.2 | 至少一条 |
-| `language` | `triton`、`flydsl` 或 `hip` | |
-| `requires` | 需要的库和版本，例如 `{"triton": ">=3.8"}` | 必须包含 `language` 对应的库。例如 `language` 是 `triton` 时，要写 `triton` 的版本 |
-| `entry` | 入口，写成 `文件::函数` | 文件在 `sources` 里 |
+| `language` | 写 kernel 用的语言，见 3.4 | `triton`、`flydsl`、`hip`、`asm` 之一 |
+| `requires` | 需要的库和版本，例如 `{"triton": ">=3.8"}` | 必须写 `language` 这一项的版本。源码用到的其他库，也把版本写在这里 |
+| `entry` | 入口，写成 `文件::函数`，见 3.3 | 文件在 `sources` 里 |
 | `sources` | 源码。一个字典，键是文件名，值是文件的内容 | 路径不能是绝对路径，不能含 `..` |
 
 ### 3.2 workload
@@ -200,18 +200,112 @@ class Sum(Operator):
 
 入口函数按算子的接口被调用：参数的名字和顺序与算子的输入一致，可以不传的参数的默认值也一致。
 
-| 语言 | 入口 |
-|---|---|
-| `triton`、`flydsl` | Python 文件里的一个顶层函数 |
-| `hip` | `.hip` 文件里用 `TORCH_LIBRARY_EXPAND(TORCH_EXTENSION_NAME, m)` 注册的 op，名字与 `entry` 里写的函数名相同。其余的 `.hip` 文件和它一起编译，别的文件是头文件 |
+入口怎么写，取决于 kernel 的语言，见 3.4。
 
-源码还要满足评测 `static_check` 的规则，见 [../evaluation/TASK_LIST.md](../evaluation/TASK_LIST.md)。
+源码还要满足评测 `static_check` 的规则。3.4 里给出了每种语言要遵守的规则，完整的条文见 [../evaluation/TASK_LIST.md](../evaluation/TASK_LIST.md) 第 1.1 节。
 
-### 3.4 编译和缓存
+### 3.4 各种语言的写法
+
+| 语言 | 源码里放什么 | 入口 | `requires` 里必须写 |
+|---|---|---|---|
+| `triton` | `.py` 文件 | Python 函数 | `triton` 的版本 |
+| `flydsl` | `.py` 文件 | Python 函数 | `flydsl` 的版本 |
+| `hip` | `.hip` 文件和头文件 | `.hip` 文件里注册的 op | `hip` 的版本 |
+| `asm` | `.s` 汇编文件，加一个 `.py` 文件 | Python 函数，多一个参数 `launch` | `asm` 的版本 |
+
+本机不满足 `requires` 时，这个 kernel 不会被使用，见第 4 节。
+
+#### 3.4.1 `triton` 和 `flydsl`
+
+1. **源码**：一个或多个 `.py` 文件。它们属于同一个包，互相之间用相对 import，例如 `from . import common`。
+2. **入口**：`entry` 指向的文件里的一个顶层函数，例如 `kernel.py::run`。
+3. **`requires`**：例如 `{"triton": ">=3.8"}`、`{"flydsl": ">=0.5.1"}`。版本是指安装的 pip 包的版本。
+4. **规则**：源码能被解析；不 import `aklr`、`aiter`、`sglang`、`vllm`；不影响整个进程，例如不修改 torch 的全局设置，不读写文件，不 `print`。这是 `static_check` 的第 1 到 4 条。
+
+#### 3.4.2 `hip`
+
+1. **源码**：`.hip` 文件和头文件。所有的 `.hip` 文件一起编译成一个 torch 扩展，其余的文件只能被它们 include。
+2. **入口**：`entry` 写成 `文件.hip::名字`。这个 `.hip` 文件用 `TORCH_LIBRARY_EXPAND(TORCH_EXTENSION_NAME, m)` 注册一个同名的 op。op 的参数和默认值写在注册的那一行里：
+
+   ```cpp
+   #define TORCH_LIBRARY_EXPAND(ns, m) TORCH_LIBRARY(ns, m)
+   TORCH_LIBRARY_EXPAND(TORCH_EXTENSION_NAME, m) {
+       m.def("run(Tensor a, Tensor b, bool negate=False) -> Tensor", &run);
+   }
+   ```
+
+3. **`requires`**：例如 `{"hip": ">=7.15"}`。`hip` 不是库，它的版本是 torch 编译时所用的 HIP 的版本，也就是 `torch.version.hip`。环境里还要有 ROCm 的 `hipcc` 和 `ninja`，否则 `hip` 算作没有安装。
+4. **规则**：只在入口所在的 `.hip` 文件里注册一次 op，写法如上。这是 `static_check` 的第 5 条。
+
+#### 3.4.3 `asm`
+
+`asm` 是汇编，直接写 GPU 的指令。kernel 文件里放的是汇编文本，不是编译好的二进制。
+
+1. **源码**：一个或多个 `.s` 文件，加一个 `.py` 文件。AKLR 把所有的 `.s` 文件汇编、链接成一个二进制。一个 `.s` 文件里有这几部分：
+
+   ```
+       .amdgcn_target "amdgcn-amd-amdhsa--gfx942"    ; GPU 架构
+       .text
+       .globl sum
+       .type sum,@function
+   sum:                                               ; kernel 的指令
+       ...
+       s_endpgm
+
+       .rodata
+       .amdhsa_kernel sum                             ; kernel 的描述：用到多少寄存器等
+           ...
+       .end_amdhsa_kernel
+
+       .amdgpu_metadata                               ; 元数据：kernel 的名字，每个参数的位置和大小，
+       ...                                            ; 参数区的大小
+       .end_amdgpu_metadata
+   ```
+
+   完整的例子见 `tests/fake_op/kernels.py` 里的 `ASM_SOURCE`。
+
+2. **入口**：汇编自己不能启动，所以入口是 `.py` 文件里的一个顶层函数。它的参数在算子的输入之后还有一个 `launch`，只能按名字传。`launch` 由 AKLR 在调用入口时传入。入口把算子的输入拼成汇编需要的参数区，再用 `launch` 启动汇编里的 kernel。一次调用里可以启动几个 kernel，每调用一次 `launch` 启动一个：
+
+   ```python
+   import struct
+
+   import torch
+
+
+   def run(a, b, negate=False, *, launch):
+       y = torch.empty_like(a)
+       n = a.numel()
+       arguments = struct.pack("<QQQfi", a.data_ptr(), b.data_ptr(), y.data_ptr(), -1.0 if negate else 1.0, n)
+       launch("sum", [(n + 255) // 256], [256], arguments)
+       return y
+   ```
+
+   `launch(name, grid, block, arguments)` 的参数：
+
+   | 参数 | 内容 |
+   |---|---|
+   | `name` | 汇编里 kernel 的名字 |
+   | `grid` | workgroup 的个数，1 到 3 维 |
+   | `block` | 每个 workgroup 的线程数，1 到 3 维 |
+   | `arguments` | kernel 的参数区，`bytes`。各个参数的位置要与元数据里写的一致。上面的例子里依次是 3 个指针、1 个 `float`、1 个 `int` |
+
+3. **`requires`**：例如 `{"asm": ">=7.15"}`。`asm` 的版本与 `hip` 相同，是 torch 编译时所用的 HIP 的版本。环境里还要有 ROCm 的 `clang`、`ld.lld` 和 `llvm-readelf`，否则 `asm` 算作没有安装。
+4. **规则**：
+   - `.py` 文件的规则与 3.4.1 相同。
+   - `.s` 文件：用 `.amdgcn_target` 写明架构，并且与 kernel 的 `arch` 一致；不用 `.incbin`、`.include` 读取别的文件；代码写成指令，不写成 `.long`、`.byte` 这样的数据。这是 `static_check` 的第 6 到 8 条，第 8 条里有一个例外。
+   - 传给 `launch` 的参数区，大小必须等于元数据里声明的 `.kernarg_segment_size`，否则 `launch` 报错。
+   - `launch` 在当前的卡、当前的 stream 上启动 kernel。
+   - 汇编可以读写任意的显存。kernel 只能读写算子传给它的张量，以及它自己申请的张量。
+
+### 3.5 编译和缓存
 
 kernel 在第一次被调用时编译。源码写到 `$AKLR_KERNEL_CACHE_DIR` 下，默认是 `~/.cache/aklr/kernels`，每个 kernel 一个目录，目录名取自 kernel 代码的哈希。
 
-`hip` 的编译结果也放在这个目录里。`triton` 和 `flydsl` 编译到它们自己的缓存里。
+| 语言 | 编译的结果放在哪里 |
+|---|---|
+| `triton`、`flydsl` | 它们自己的缓存 |
+| `hip` | 这个 kernel 的目录下。torch 或 ROCm 的版本变了，会重新编译 |
+| `asm` | 这个 kernel 的目录下。ROCm 的版本变了，会重新汇编 |
 
 ## 4 合格的标准
 

@@ -66,3 +66,29 @@ def test_hip_is_at_the_version_torch_was_built_with_and_not_installed_where_it_c
         assert version("hip") == installed
     finally:
         version.cache_clear()  # what the tests after ask is read anew
+
+
+@pytest.mark.parametrize(
+    ("built_with", "tools", "installed"),
+    [
+        ("7.15.26333-abc", ("clang", "ld.lld", "llvm-readelf"), "7.15.26333"),
+        (None, ("clang", "ld.lld", "llvm-readelf"), None),  # torch is not built with HIP
+        ("7.15.26333-abc", ("clang", "llvm-readelf"), None),  # nothing to link a code object with
+        ("7.15.26333-abc", (), None),
+    ],
+)
+def test_asm_is_at_the_version_torch_was_built_with_and_not_installed_where_it_cannot_be_assembled(
+    monkeypatch, tmp_path, built_with, tools, installed
+):
+    from torch.utils import cpp_extension
+
+    (tmp_path / "lib" / "llvm" / "bin").mkdir(parents=True)
+    for tool in tools:
+        (tmp_path / "lib" / "llvm" / "bin" / tool).write_text("")
+    monkeypatch.setattr(torch.version, "hip", built_with)
+    monkeypatch.setattr(cpp_extension, "ROCM_HOME", str(tmp_path))
+    try:
+        version.cache_clear()
+        assert version("asm") == installed
+    finally:
+        version.cache_clear()  # what the tests after ask is read anew

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
-"""What a test asks of the machine it runs on: GPUs, a compiler for hip, processes on its GPUs."""
+"""What a test asks of the machine it runs on: GPUs, a compiler for hip, an assembler, processes on GPUs."""
 
 import functools
 from collections.abc import Callable
@@ -22,6 +22,9 @@ def needs_gpus(count: int) -> pytest.MarkDecorator:
 needs_gpu = pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a GPU")
 needs_hip = pytest.mark.skipif(
     version("hip") is None, reason="needs hipcc and ninja, to compile a hip kernel"
+)
+needs_asm = pytest.mark.skipif(
+    version("asm") is None, reason="needs ROCm's clang, ld.lld and llvm-readelf, to build an asm kernel"
 )
 
 
