@@ -53,7 +53,7 @@ aiter.gemm_a8w8_blockscale@1 serves aiter's gemm_a8w8_blockscale, version 1
 
 ## 2 新增一个算子
 
-一个算子接管 aiter 的一个 op。下面以 `gemm/` 为例，这个目录里有两个算子，分别接管 `gemm_a8w8_blockscale` 和 `gemm_a8w8_blockscale_bpreshuffle`。
+一个算子接管 aiter 的一个 op。下面以 `gemm/` 目录里接管 `gemm_a8w8_blockscale` 的算子为例。
 
 **第 1 步：建算子目录。** 目录建在 `aiter/` 下。一个目录里可以放一个算子，也可以放相近的几个：
 
