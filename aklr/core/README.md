@@ -19,7 +19,11 @@ core 定义算子、kernel、结果文件是什么，并在运行时为每一次
 | 算子（Operator） | 对引擎里一个可以被接管的函数的描述：它的接口、正确答案、引擎自己的实现、测试输入怎么生成 | 算子目录的 `operator.py` |
 | workload | 算子的一类调用：各个维度的大小或范围，各个输入的数据类型或取值 | 写在 kernel 文件里 |
 | kernel | 一个算子在一种 GPU 架构上的一份实现，声明它支持哪些 workload | `impls/<架构>/<编号>.json` |
-| 结果文件 | 一个 kernel 在它的每条 workload 上，各个 task 的评测结果 | `results/<架构>/<编号>.results.json` |
+| 结果文件 | 一个 kernel 在一种型号的 GPU 上测出来的结果：它的每条 workload 上各个 task 的评测结果 | `results/<架构>/<型号>/<编号>.results.json` |
+
+架构是 GPU 的指令集，例如 `gfx950`。型号是具体的 GPU，例如 `MI355X`。kernel 按架构存放，因为同一种架构的 GPU 都能运行它。结果文件按型号存放，因为同一种架构的不同型号速度不一样。
+
+架构和型号只能是 `aklr/core/platform/device.py` 的 `Arch` 和 `Machine` 里列出的，每种型号对应一种架构。本机 GPU 的架构或型号不在里面时，框架报错，不会把它当成相近的另一种。要支持新的架构或型号，先把它加进去。
 
 接管是指用 AKLR 的 kernel 代替引擎自己的实现。
 
@@ -33,8 +37,8 @@ aklr/plugins/aiter/gemm/
 ├── initializer.py    测试输入怎么生成
 ├── traces/           生成测试输入用的 trace 文件
 ├── workloads/        真实服务里录到的 workload，供写 kernel 的人参考
-├── impls/gfx942/<编号>.json              kernel
-└── results/gfx942/<编号>.results.json    结果文件
+├── impls/gfx942/<编号>.json                     kernel
+└── results/gfx942/MI300X/<编号>.results.json    结果文件
 ```
 
 ## 2 算子
@@ -172,7 +176,7 @@ class Sum(Operator):
 | `operator` | 算子的名字 | 与所在算子目录里的算子一致 |
 | `description` | 这个 kernel 的说明 | 不能为空 |
 | `authors` | 作者的 GitHub 用户名。kernel 出了问题时找他们 | 列表，可以为空 |
-| `arch` | GPU 架构，例如 `gfx950` | 与所在目录 `impls/<架构>/` 一致 |
+| `arch` | GPU 架构，例如 `gfx950` | 是 `Arch` 里列出的；与所在目录 `impls/<架构>/` 一致 |
 | `workloads` | 这个 kernel 支持的 workload，见 3.2 | 至少一条 |
 | `language` | 写 kernel 用的语言，见 3.4 | `triton`、`flydsl`、`hip`、`asm` 之一 |
 | `requires` | 需要的库和版本，例如 `{"triton": ">=3.8"}` | 必须写 `language` 这一项的版本。源码用到的其他库，也把版本写在这里 |
@@ -328,10 +332,14 @@ kernel 在第一次被调用时编译。源码写到 `$AKLR_KERNEL_CACHE_DIR` �
 
 另外，下面的 kernel 整个不会被使用：
 
-- 没有结果文件。
+- 没有在本机这种型号的 GPU 上测出来的结果文件。在同一种架构的另一种型号上测出来的结果不算，例如 MI355X 上的结果不用于 MI350X。
 - 结果文件是用另一份源码测出来的。kernel 的 `sources`、`entry`、`language` 或 `requires` 改动后，原来的结果不再有效，要重新评测。只增加 workload 不影响已有的结果。
 - 本机安装的库不满足 kernel 或算子的 `requires`。
-- 架构与本机的 GPU 不同。只要架构相同，结果是在哪台机器上测出来的都可以。
+- 架构与本机的 GPU 不同。
+
+本机的型号取自 torch 报告的设备名，去掉开头的 `AMD Instinct `。例如虚拟机里的 `AMD Instinct MI300X VF` 不在 `Machine` 里，框架报错，不会把它当成 `MI300X`。
+
+结果文件里记着测出它的架构和型号。它们与文件所在的目录不一致时，运行时报错。
 
 ## 5 运行时怎么选 kernel
 

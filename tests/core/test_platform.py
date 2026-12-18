@@ -1,13 +1,17 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2025-2026, Advanced Micro Devices, Inc. All rights reserved.
 
-"""What the framework asks of where it runs: a switch in the environment, and the versions installed."""
+"""What the framework asks of where it runs: a switch in the environment, the versions installed, and
+the machine its GPU is.
+"""
 
 from importlib import metadata
+from types import SimpleNamespace
 
 import pytest
 import torch
 
+from aklr.core.platform.device import Arch, Machine, arch, machine
 from aklr.core.platform.env import env_flag
 from aklr.core.platform.versions import unsatisfied_requirements, version
 
@@ -92,3 +96,32 @@ def test_asm_is_at_the_version_torch_was_built_with_and_not_installed_where_it_c
         assert version("asm") == installed
     finally:
         version.cache_clear()  # what the tests after ask is read anew
+
+
+def a_gpu(monkeypatch, name: str, arch_name: str) -> None:
+    """Has torch give its first device this name and this arch."""
+    monkeypatch.setattr(torch.cuda, "get_device_name", lambda device: name)
+    properties = SimpleNamespace(gcnArchName=f"{arch_name}:sramecc+:xnack-")
+    monkeypatch.setattr(torch.cuda, "get_device_properties", lambda device: properties)
+
+
+def test_a_gpu_is_of_an_arch_and_a_machine_aklr_knows(monkeypatch):
+    a_gpu(monkeypatch, "AMD Instinct MI355X", "gfx950")
+    assert (arch(0), machine(0)) == (Arch.GFX950, Machine.MI355X) == ("gfx950", "MI355X")
+    assert all(known.arch in Arch for known in Machine)  # each machine has its arch
+
+
+@pytest.mark.parametrize(
+    ("name", "arch_name", "error"),
+    [
+        ("AMD Instinct MI250X / MI250", "gfx90a", "arch, gfx90a, is none AKLR knows"),
+        # a virtual function is not taken for an MI300X
+        ("AMD Instinct MI300X VF", "gfx942", "'AMD Instinct MI300X VF', is no machine AKLR knows"),
+        ("AMD Radeon Graphics", "gfx942", "'AMD Radeon Graphics', is no machine AKLR knows"),
+        ("AMD Instinct MI355X", "gfx942", "is gfx942: AKLR knows MI355X as gfx950"),
+    ],
+)
+def test_a_gpu_aklr_does_not_know_raises_and_is_taken_for_none_like_it(monkeypatch, name, arch_name, error):
+    a_gpu(monkeypatch, name, arch_name)
+    with pytest.raises(ValueError, match=error):
+        (arch(0), machine(0))

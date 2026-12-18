@@ -95,7 +95,7 @@ kernel 文件必须放在算子目录的 `impls/<架构>/` 下，目录名里的
 
 ### 4.1 报告
 
-第一行是 kernel 的编号、架构、机器型号、种子和 `--repeats`。之后每条 workload 一行，从左到右依次是：
+第一行是 kernel 的编号、架构、GPU 型号、种子和 `--repeats`。之后每条 workload 一行，从左到右依次是：
 
 - workload 的各个维度，例如 `m=1`、`m=17..32`（范围）。如果这个 kernel 的各条 workload 在某个输入上不同，例如数据类型，这个输入也显示在这里。
 - 每个 task 的结论：`pass`、`FAIL`，`performance` 是 `measured` 或 `not measured`，它运行时报错则是 `FAIL`。没有运行的 task 不显示。
@@ -123,10 +123,10 @@ m=1  n=3072  k=6144  n_blocks=24  k_blocks=48  static_check pass  correctness pa
 
 结果文件记录：
 
-- kernel 的编号、架构、机器型号、种子和 `--repeats`。
+- kernel 的编号、架构、GPU 型号、种子和 `--repeats`。
 - kernel 源码的哈希，以及它用到的每个 trace 文件的哈希。
 - 每条 workload 上每个 task 的结果：是否通过、测量值、没通过的原因。
 
-运行时读取的是算子目录下 `results/<架构>/` 里的结果文件，不是 `--out` 目录下的这一份。`results/` 下的文件只能由 CI 写入。
+运行时读取的是算子目录下 `results/<架构>/<型号>/` 里的结果文件，不是 `--out` 目录下的这一份。型号是测出这份结果的 GPU 的型号，运行时只读本机这种型号的结果，见 [../core/README.md](../core/README.md) 第 4 节。`results/` 下的文件只能由 CI 写入。
 
 运行时只检查 kernel 源码的哈希：源码改动后，哈希不再匹配，运行时不再使用原来的结果，需要重新评测。trace 文件或算子的定义改动后，运行时发现不了，需要重新评测用到它们的 kernel。

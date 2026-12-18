@@ -82,8 +82,8 @@ mono/
 │   ├── baseline.py
 │   ├── initializer.py
 │   ├── traces/          评测用的 trace
-│   ├── impls/gfx950/    kernel
-│   └── results/gfx950/  结果文件
+│   ├── impls/gfx950/           kernel
+│   └── results/gfx950/MI355X/  结果文件
 └── layers/              三种层，三个算子，文件与 embed/ 相同
 ```
 
@@ -138,7 +138,7 @@ python3 -m aklr evaluate \
     --devices 0,1,2,3,4,5,6,7 --repeats 3 --out <目录>
 ```
 
-kernel 评测合格，并且它的结果文件在 `results/<GPU 架构>/` 下，运行时才会使用它。合格的标准见 [../../../../../core/README.md](../../../../../core/README.md) 第 4 节。
+kernel 评测合格，并且它的结果文件在 `results/<GPU 架构>/<GPU 型号>/` 下，运行时才会在这种型号的 GPU 上使用它。合格的标准见 [../../../../../core/README.md](../../../../../core/README.md) 第 4 节。
 
 **第 4 步：接进 `spec.py`。**
 

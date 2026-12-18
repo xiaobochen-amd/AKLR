@@ -21,6 +21,7 @@ from aklr.evaluation.tasks import TASKS
 from tests.fake_op.kernels import (
     DIST_SOURCE,
     HEAD,
+    another_arch,
     asm_kernel_file,
     call,
     dist_workload,
@@ -43,7 +44,7 @@ def directory(operator: type[Operator]) -> Path:
 def test_kernels_go_through_the_tasks_and_the_runtime_uses_the_one_that_qualifies(operator):
     write(operator, "000000b1", kernel_file([workload(ROWS)]), results=None)
     write(operator, "000000b2", kernel_file([workload(ROWS)], HEAD + "    return a - b\n"), results=None)
-    write(operator, "000000b3", kernel_file([workload(ROWS)]) | {"arch": "gfx000"}, results=None)
+    write(operator, "000000b3", kernel_file([workload(ROWS)]) | {"arch": another_arch()}, results=None)
 
     paths = kernel_files([directory(operator)], device_arch=None)  # the three, in their archs' directories
     devices = [torch.cuda.current_device()]
@@ -54,9 +55,9 @@ def test_kernels_go_through_the_tasks_and_the_runtime_uses_the_one_that_qualifie
     assert not qualified(wrong.results[0])
 
     for results in (right, wrong):
-        write_results(results, directory(operator) / "results" / results.arch)
-    written = json.loads((directory(operator) / "results" / right.arch / "000000b1.results.json").read_text())
-    assert KernelResults.from_json(operator, written) == right
+        write_results(results, directory(operator) / "results" / results.arch / results.machine)
+    written = directory(operator) / "results" / right.arch / right.machine / "000000b1.results.json"
+    assert KernelResults.from_json(operator, json.loads(written.read_text())) == right
     a, b = call(ROWS)
     choice = select(operator, (a, b), {})
     assert choice.kernel.id == "000000b1"
@@ -73,7 +74,7 @@ def test_a_hip_kernel_goes_through_the_tasks_and_the_runtime_uses_it(operator):
     assert [task.task for task in results.results[0].tasks] == list(TASKS)
     assert qualified(results.results[0])
 
-    write_results(results, directory(operator) / "results" / results.arch)
+    write_results(results, directory(operator) / "results" / results.arch / results.machine)
     a, b = call(ROWS)
     choice = select(operator, (a, b), {})
     assert choice.kernel.id == "000000b1"
@@ -90,7 +91,7 @@ def test_an_asm_kernel_goes_through_the_tasks_and_the_runtime_uses_it(operator):
     assert [task.task for task in results.results[0].tasks] == list(TASKS)
     assert qualified(results.results[0])
 
-    write_results(results, directory(operator) / "results" / results.arch)
+    write_results(results, directory(operator) / "results" / results.arch / results.machine)
     a, b = call(ROWS)
     choice = select(operator, (a, b), {})
     assert choice.kernel.id == "000000b1"
@@ -98,11 +99,11 @@ def test_an_asm_kernel_goes_through_the_tasks_and_the_runtime_uses_it(operator):
 
 
 def test_static_check_alone_needs_no_gpu_and_leaves_no_kernel_out(operator):
-    write(operator, "000000b1", kernel_file([workload(4)]) | {"arch": "gfx000"}, results=None)
-    path = directory(operator) / "impls" / "gfx000" / "000000b1.json"
+    write(operator, "000000b1", kernel_file([workload(4)]) | {"arch": another_arch()}, results=None)
+    path = directory(operator) / "impls" / another_arch() / "000000b1.json"
     (results,) = evaluate([path], STATIC, devices=[], seed=0, repeats=1)
     assert results.results[0].tasks[0].passed
-    assert (results.arch, results.machine) == ("gfx000", "")
+    assert (results.arch, results.machine) == (another_arch(), "")
 
 
 def test_a_directory_stands_for_the_kernel_files_under_it(operator):
@@ -199,6 +200,6 @@ def test_a_kernel_of_several_gpus_goes_through_every_task_and_the_runtime_uses_i
     assert [task.task for task in result.tasks] == list(TASKS)  # every task, in their order
     assert qualified(result)  # the baseline does 3 times the work
 
-    write_results(results, directory(dist_operator) / "results" / results.arch)
+    write_results(results, directory(dist_operator) / "results" / results.arch / results.machine)
     assert in_processes(served, dist_operator, [0, 1]) == [("000000e1", True)] * 2
     assert in_processes(served, dist_operator, [0, 1, 2]) == [None] * 3  # no workload of 3 ranks

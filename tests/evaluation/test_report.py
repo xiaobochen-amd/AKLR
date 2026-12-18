@@ -7,7 +7,7 @@ import json
 
 from aklr.core.kernel import KernelResults
 from aklr.evaluation.report import report, write_results
-from tests.fake_op.kernels import here, kernel_file, results_file, workload
+from tests.fake_op.kernels import here, kernel_file, results_file, this_machine, workload
 
 
 def test_a_report_has_a_line_per_workload_and_what_went_wrong_under_it(operator, tmp_path):
@@ -17,7 +17,7 @@ def test_a_report_has_a_line_per_workload_and_what_went_wrong_under_it(operator,
     results = KernelResults.from_json(operator, data)
     passed = "static_check pass  correctness pass  cudagraph pass  torch_compile pass  performance measured"
     assert report(results).splitlines() == [
-        f"kernel 000000a1 on {here()} (any), seed 0, repeats 1",
+        f"kernel 000000a1 on {here()} ({this_machine()}), seed 0, repeats 1",
         f"m=4  k=8  {passed}  2.00x  qualified",
         f"m=5  k=8  {passed.replace('correctness pass', 'correctness FAIL')}  1.00x  not qualified",
         "    correctness: group 0: y: wrong",

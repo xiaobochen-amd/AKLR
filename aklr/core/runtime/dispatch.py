@@ -14,7 +14,7 @@ import torch
 
 from aklr.core.kernel import Kernel, build
 from aklr.core.operator import Definition, Operator, Tensor
-from aklr.core.platform.device import arch
+from aklr.core.platform.device import arch, machine
 from aklr.core.runtime.table import Row, read_table
 
 MAX_CHOICES = 1_000_000  # choices kept: past it the one longest unused is dropped
@@ -28,7 +28,7 @@ class Choice:
     run: Callable[..., Any]
 
 
-_tables: dict[tuple[type[Operator], str], tuple[Row, ...]] = {}  # by operator and arch
+_tables: dict[tuple[type[Operator], str, str], tuple[Row, ...]] = {}  # by operator, arch and machine
 _has_kernels: dict[type[Operator], bool] = {}  # whether the operator has a kernel on any GPU here
 # by operator and fingerprint, the one longest unused first
 _choices: OrderedDict[tuple[type[Operator], tuple[Any, ...]], Choice | None] = OrderedDict()
@@ -136,8 +136,8 @@ def _choose(operator: type[Operator], call: dict[str, Any], device: torch.device
 
 
 def _table(operator: type[Operator], device: torch.device) -> tuple[Row, ...]:
-    """The operator's table on the device, which is that of every device of its arch."""
-    key = (operator, arch(device))
+    """The operator's table on the device, which is that of every device of its arch and machine."""
+    key = (operator, arch(device), machine(device))
     if key not in _tables:
         _tables[key] = read_table(operator, device)
     return _tables[key]

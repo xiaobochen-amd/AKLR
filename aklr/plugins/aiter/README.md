@@ -65,8 +65,8 @@ aiter/gemm/
 ├── initializer.py
 ├── workloads/glm53.json     这个函数在真实服务里录到的 workload，供写 kernel 的人参考
 ├── traces/                  评测用的 trace
-├── impls/gfx942/<编号>.json            kernel
-└── results/gfx942/<编号>.results.json  结果文件
+├── impls/gfx942/<编号>.json                   kernel
+└── results/gfx942/MI300X/<编号>.results.json  结果文件
 ```
 
 这个目录，以及它里面放 Python 文件的每个子目录，都要有一个 `__init__.py`，可以是空文件。没有它，框架找不到这个目录，也不会报错。
@@ -109,7 +109,7 @@ python3 -m aklr evaluate \
     --repeats 3 --out <目录>
 ```
 
-kernel 评测合格，并且它的结果文件在 `results/<架构>/` 下，运行时才会使用它。合格的标准见 [../../core/README.md](../../core/README.md) 第 4 节。
+kernel 评测合格，并且它的结果文件在 `results/<架构>/<型号>/` 下，运行时才会在这种型号的 GPU 上使用它。合格的标准见 [../../core/README.md](../../core/README.md) 第 4 节。
 
 **第 5 步：在真实的服务里验证。** 打开和关闭 AKLR（`AKLR_PLUGIN=0`）各启动一次服务，比较整体的速度和准确率。
 

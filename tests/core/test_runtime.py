@@ -14,7 +14,17 @@ import torch
 from aklr.core.kernel.result import REQUIRED_TASKS
 from aklr.core.operator import Operator
 from aklr.core.runtime import dispatch, dispatcher, select
-from tests.fake_op.kernels import add, call, kernel_file, results_file, workload, write
+from tests.fake_op.kernels import (
+    add,
+    another_arch,
+    another_machine,
+    call,
+    kernel_file,
+    results_file,
+    this_machine,
+    workload,
+    write,
+)
 from tests.machine import needs_gpu
 
 pytestmark = needs_gpu  # a kernel is picked for a call on a GPU
@@ -104,8 +114,26 @@ def test_results_of_other_code_are_not_the_kernels(operator):
     assert picked(operator, *call(4)) is None
 
 
-@pytest.mark.parametrize("change", [{"arch": "gfx000"}, {"requires": {"triton": "==0.0.1"}}])
-def test_a_kernel_for_another_arch_or_library_version_is_not_used(operator, change):
+def test_results_measured_on_another_machine_of_the_arch_are_not_read(operator):
+    kernel = kernel_file([workload(4)])
+    elsewhere = results_file(operator, "000000a1", kernel, speedups=[2.0]) | {"machine": another_machine()}
+    write(operator, "000000a1", kernel, elsewhere)  # into that machine's directory
+    assert picked(operator, *call(4)) is None
+
+
+def test_a_results_file_in_another_machines_directory_is_refused(operator):
+    kernel = kernel_file([workload(4)])
+    results = results_file(operator, "000000a1", kernel, speedups=[2.0])
+    write(operator, "000000a1", kernel, results)
+    directory = Path(inspect.getfile(operator)).parent / "results" / kernel["arch"] / this_machine()
+    (directory / "000000a1.results.json").write_text(json.dumps(results | {"machine": another_machine()}))
+    with pytest.raises(ValueError, match=another_machine()):
+        select(operator, call(4), {})
+
+
+@pytest.mark.parametrize("other", ["arch", "requires"])
+def test_a_kernel_for_another_arch_or_library_version_is_not_used(operator, other):
+    change = {"arch": another_arch()} if other == "arch" else {"requires": {"triton": "==0.0.1"}}
     kernel = kernel_file([workload(4)]) | change
     write(operator, "000000a1", kernel, results_file(operator, "000000a1", kernel, speedups=[2.0]))
     assert picked(operator, *call(4)) is None
@@ -115,8 +143,8 @@ def test_a_kernel_file_in_another_archs_directory_is_refused(operator):
     kernel = kernel_file([workload(4)])
     write(operator, "000000a1", kernel, results=None)
     path = Path(inspect.getfile(operator)).parent / "impls" / kernel["arch"] / "000000a1.json"
-    path.write_text(json.dumps(kernel | {"arch": "gfx000"}))
-    with pytest.raises(ValueError, match="gfx000"):
+    path.write_text(json.dumps(kernel | {"arch": another_arch()}))
+    with pytest.raises(ValueError, match=another_arch()):
         select(operator, call(4), {})
 
 

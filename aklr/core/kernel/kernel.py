@@ -11,6 +11,7 @@ from typing import Any
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
 from aklr.core.operator import Operator, Workload
+from aklr.core.platform.device import Arch
 
 # each also what its kernels must name a version of in requires
 LANGUAGES = ("triton", "flydsl", "hip", "asm")
@@ -20,14 +21,15 @@ LANGUAGES = ("triton", "flydsl", "hip", "asm")
 class Kernel:
     """A task and its answer: which operator, which workloads it takes, which GPU architecture it runs on,
     the code an agent wrote for it, and who answers for that code. One JSON file each, impls/<arch>/<id>.json;
-    its results are kept apart, in results/<arch>/<id>.results.json.
+    its results are kept apart, a file per machine they were measured on,
+    results/<arch>/<machine>/<id>.results.json.
     """
 
     id: str  # 8 hex digits, the file's name; not in JSON
     operator: str  # source.name@version
     description: str
     authors: tuple[str, ...]  # GitHub user names, told of what is found wrong with it; none if not known
-    arch: str  # such as gfx950
+    arch: str  # one of Arch, such as gfx950
     workloads: tuple[Workload, ...]
     language: str
     requires: dict[str, str]  # library -> version specifier, such as {"triton": ">=3.8"}
@@ -58,8 +60,8 @@ class Kernel:
         )
         if not kernel.description:
             raise ValueError("the description is empty")
-        if not re.fullmatch(r"gfx[0-9a-f]+", kernel.arch):
-            raise ValueError(f"arch {kernel.arch!r} is not an architecture such as gfx950")
+        if kernel.arch not in list(Arch):
+            raise ValueError(f"arch {kernel.arch!r} is none AKLR knows: {', '.join(Arch)}")
         if not kernel.workloads:
             raise ValueError("no workload")
         if kernel.language not in LANGUAGES:

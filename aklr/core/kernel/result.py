@@ -69,16 +69,16 @@ class WorkloadResult:
 
 @dataclass(frozen=True, kw_only=True)
 class KernelResults:
-    """A kernel's results file, results/<arch>/<id>.results.json,
-    which evaluation writes and the runtime reads:
-    the arch and machine they were measured on (the runtime goes by the arch alone), the seed and the groups
-    of inputs drawn from it per workload, the hashes telling whether they still hold (the trace files' by
-    path), and a result per workload.
+    """A kernel's results on one machine, a file of results/<arch>/<machine>/<id>.results.json,
+    which evaluation writes and the runtime reads on a machine of that arch and model:
+    the arch and machine they were measured on, the seed and the groups of inputs drawn from it per
+    workload, the hashes telling whether they still hold (the trace files' by path), and a result per
+    workload.
     """
 
     kernel: str  # the kernel's id
-    arch: str  # such as gfx950
-    machine: str  # such as MI355X
+    arch: str  # one of Arch, such as gfx950
+    machine: str  # one of Machine, such as MI355X; empty where no task ran on a GPU
     seed: int
     repeats: int
     hashes: dict[str, Any]  # kernel: the code's; traces: {path: hash}. The runtime goes by the kernel's alone

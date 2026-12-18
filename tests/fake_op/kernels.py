@@ -12,7 +12,7 @@ import torch
 from aklr.core.kernel import Kernel, KernelResults, TaskResult, WorkloadResult
 from aklr.core.kernel.result import REQUIRED_TASKS
 from aklr.core.operator import Operator
-from aklr.core.platform.device import arch
+from aklr.core.platform.device import Arch, Machine, arch, machine
 from tests.fake_op.dist_operator import AllSum
 from tests.fake_op.operator import Sum
 
@@ -157,9 +157,24 @@ def dist_workload(ranks: int, m: int = 4) -> dict:
     return {"operator": AllSum.name, "axes": axes, "inputs": {"x": {"tensor": {"dtype": "float32"}}}}
 
 
-def here() -> str:
-    """The arch a kernel is to be for to be used on this machine; gfx000 where it has no GPU."""
-    return arch(torch.cuda.current_device()) if torch.cuda.is_available() else "gfx000"
+def here() -> Arch:
+    """The arch a kernel is to be for to be used on this machine; gfx942 where it has no GPU."""
+    return arch(torch.cuda.current_device()) if torch.cuda.is_available() else Arch.GFX942
+
+
+def this_machine() -> Machine:
+    """The machine results are to be of to be read on this one; MI300X where it has no GPU."""
+    return machine(torch.cuda.current_device()) if torch.cuda.is_available() else Machine.MI300X
+
+
+def another_arch() -> Arch:
+    """An arch this machine is not of."""
+    return next(known for known in Arch if known != here())
+
+
+def another_machine() -> Machine:
+    """A machine of this one's arch that this one is not."""
+    return next(known for known in Machine if known.arch == here() and known != this_machine())
 
 
 def kernel_file(workloads: list[dict], source: str = SOURCE) -> dict:
@@ -191,8 +206,8 @@ def asm_kernel_file(workloads: list[dict], entry: str = ASM_ENTRY, source: str =
 
 
 def results_file(operator: type[Operator], kernel_id: str, kernel: dict, speedups: list[float]) -> dict:
-    """The kernel's results file's JSON, as evaluation writes it: on each workload every task that must
-    pass passed, and the kernel that many times as fast as the baseline.
+    """The kernel's results file's JSON, as evaluation writes it on this machine: on each workload every
+    task that must pass passed, and the kernel that many times as fast as the baseline.
     """
     read = Kernel.from_json(kernel_id, operator, kernel)
     passed = [TaskResult(task=task, passed=True, metrics={}) for task in REQUIRED_TASKS]
@@ -203,7 +218,7 @@ def results_file(operator: type[Operator], kernel_id: str, kernel: dict, speedup
     return KernelResults(
         kernel=kernel_id,
         arch=read.arch,
-        machine="any",
+        machine=this_machine(),
         seed=0,
         repeats=1,
         hashes={"kernel": read.code_hash(), "traces": {}},
@@ -215,14 +230,16 @@ def results_file(operator: type[Operator], kernel_id: str, kernel: dict, speedup
 
 
 def write(operator: type[Operator], kernel_id: str, kernel: dict, results: dict | None) -> None:
-    """The two files where the framework reads them: impls/<arch>/ and results/<arch>/ beside the file
-    defining the operator, arch the kernel's. No results file where results is None.
+    """The two files where the framework reads them: impls/<arch>/ and results/<arch>/<machine>/ beside
+    the file defining the operator, arch the kernel's and machine the results'. No results file where
+    results is None.
     """
     directory = Path(inspect.getfile(operator)).parent
-    impls, results_directory = directory / "impls" / kernel["arch"], directory / "results" / kernel["arch"]
+    impls = directory / "impls" / kernel["arch"]
     impls.mkdir(parents=True, exist_ok=True)
     (impls / f"{kernel_id}.json").write_text(json.dumps(kernel))
     if results is not None:
+        results_directory = directory / "results" / kernel["arch"] / results["machine"]
         results_directory.mkdir(parents=True, exist_ok=True)
         (results_directory / f"{kernel_id}.results.json").write_text(json.dumps(results))
 

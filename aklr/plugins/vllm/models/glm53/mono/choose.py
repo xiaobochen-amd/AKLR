@@ -22,7 +22,7 @@ from aklr.core.platform.device import arch
 from aklr.core.platform.env import env_flag
 from aklr.core.platform.versions import unsatisfied_requirements
 from aklr.core.runtime import Choice, select
-from aklr.core.runtime.table import read_table
+from aklr.core.runtime.table import read_table, results_path
 
 CHECK_ENV = "AKLR_PLUGIN_VLLM_MONO_CHECK"  # the check switch (is_checking)
 
@@ -151,7 +151,7 @@ def _missing_kernel_reason(operator: type[DistOperator], call: dict[str, Any]) -
     directory, reasons = Path(inspect.getfile(operator)).parent, []
     for path in sorted((directory / "impls" / arch(device)).glob("*.json")):
         data = json.loads(path.read_text())
-        results = directory / "results" / arch(device) / f"{path.stem}.results.json"
+        results = results_path(directory, device, path.stem)
         if data["operator"] != operator.name:
             continue
         if not results.exists():
